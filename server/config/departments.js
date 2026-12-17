@@ -1,0 +1,93 @@
+const EMPTY_CSV_MAPPING = {
+  dateColumn: '',
+  primaryKeyColumn: '',
+  categoryColumn: '',
+  statusColumn: '',
+  locationColumn: '',
+  quantityColumn: '',
+  amountColumn: '',
+  secondaryMetricColumn: '',
+  secondaryMetricLabel: 'Secondary Metric',
+  duplicateKeyColumns: [],
+};
+
+export const DEFAULT_DEPARTMENTS = [
+  {
+    id: 'sales',
+    name: 'Sales',
+    shortName: 'Sales',
+    code: 'DEPT-01',
+    route: '/sales',
+    icon: 'TrendingUp',
+    csvFormatName: 'Sales Data CSV',
+    description:
+      'Manages wholesale accounts, retail chain fulfillment, regional demand, and order realization.',
+    enabled: true,
+    csvMapping: { ...EMPTY_CSV_MAPPING },
+  },
+  {
+    id: 'inventory',
+    name: 'Inventory',
+    shortName: 'Inventory',
+    code: 'DEPT-02',
+    route: '/inventory',
+    icon: 'ThermometerSnowflake',
+    csvFormatName: 'Inventory CSV',
+    description:
+      'Monitors cold storage inventory, warehouse capacity, stock aging, and lot readiness.',
+    enabled: true,
+    csvMapping: { ...EMPTY_CSV_MAPPING },
+  },
+  {
+    id: 'import-procurement',
+    name: 'Import & Procurement',
+    shortName: 'Imports',
+    code: 'DEPT-03',
+    route: '/import-procurement',
+    icon: 'Ship',
+    csvFormatName: 'Total Summary CSV',
+    description:
+      'Oversees international fruit sourcing, supplier purchase orders, customs clearance, and port arrivals.',
+    enabled: true,
+    csvMapping: { ...EMPTY_CSV_MAPPING },
+  },
+  {
+    id: 'logistics',
+    name: 'Logistics & Distribution',
+    shortName: 'Logistics',
+    code: 'DEPT-04',
+    route: '/logistics',
+    icon: 'Truck',
+    csvFormatName: 'Logistics CSV',
+    description:
+      'Tracks refrigerated fleet dispatches, inter-hub transit routes, delivery timeliness, and last-mile handoffs.',
+    enabled: true,
+    csvMapping: { ...EMPTY_CSV_MAPPING },
+  },
+  {
+    id: 'finance',
+    name: 'Finance',
+    shortName: 'Finance',
+    code: 'DEPT-05',
+    route: '/finance',
+    icon: 'Landmark',
+    csvFormatName: 'Finance CSV',
+    description:
+      'Tracks working capital allocation, trade payables/receivables, customs duty settlements, and cost variance.',
+    enabled: true,
+    csvMapping: { ...EMPTY_CSV_MAPPING },
+  },
+  {
+    id: 'hr-workforce',
+    name: 'HR & Workforce',
+    shortName: 'HR',
+    code: 'DEPT-06',
+    route: '/hr-workforce',
+    icon: 'Users',
+    csvFormatName: 'Workforce CSV',
+    description:
+      'Monitors shift attendance across cold hubs and distribution sites, safety compliance, and workforce allocation.',
+    enabled: true,
+    csvMapping: { ...EMPTY_CSV_MAPPING },
+  },
+];
