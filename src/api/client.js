@@ -1,4 +1,15 @@
 const TOKEN_KEY = 'ig_dashboard_jwt';
+const API_BASE_URL = String(import.meta.env.VITE_API_BASE_URL || '')
+  .trim()
+  .replace(/\/+$/, '');
+
+function buildApiUrl(path) {
+  const targetPath = String(path || '');
+  if (!API_BASE_URL || /^https?:\/\//i.test(targetPath)) {
+    return targetPath;
+  }
+  return `${API_BASE_URL}${targetPath.startsWith('/') ? targetPath : `/${targetPath}`}`;
+}
 
 export function getAuthToken() {
   return localStorage.getItem(TOKEN_KEY);
@@ -30,7 +41,7 @@ export async function apiRequest(path, options = {}) {
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const response = await fetch(path, {
+  const response = await fetch(buildApiUrl(path), {
     ...options,
     headers,
   });
@@ -60,7 +71,7 @@ export async function apiRequest(path, options = {}) {
 
 export async function downloadAuthorizedFile(path, fallbackFilename = 'download.csv') {
   const token = getAuthToken();
-  const response = await fetch(path, {
+  const response = await fetch(buildApiUrl(path), {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
 
