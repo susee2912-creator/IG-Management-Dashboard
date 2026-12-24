@@ -2,9 +2,105 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { parse } from 'csv-parse/sync';
+import * as XLSX from 'xlsx';
 import { STORAGE_BASE_DIR } from '../config/env.js';
 
+export const ALLOWED_SPREADSHEET_EXTENSIONS = new Set(['.csv', '.xlsx', '.xls']);
+
+const EXCEL_MIME_TYPES = new Set([
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.ms-excel',
+  'application/x-msexcel',
+]);
+
+const CSV_MIME_TYPES = new Set(['text/csv', 'text/plain']);
+
+export function getFileExtension(filename = '') {
+  return path.extname(String(filename || '').trim().toLowerCase());
+}
+
+export function isAllowedSpreadsheetFile(filename = '', mimetype = '') {
+  const ext = getFileExtension(filename);
+  if (ext) {
+    return ALLOWED_SPREADSHEET_EXTENSIONS.has(ext);
+  }
+  const mime = String(mimetype || '').trim().toLowerCase();
+  return CSV_MIME_TYPES.has(mime) || EXCEL_MIME_TYPES.has(mime);
+}
+
+function buildNormalizedTable(
+  rawRows,
+  {
+    minRowsError = 'Spreadsheet must include a header row and at least one data row.',
+    emptyRowsError = 'Spreadsheet contains headers but no non-empty data rows.',
+  } = {},
+) {
+  if (!Array.isArray(rawRows) || rawRows.length < 2) {
+    throw new Error(minRowsError);
+  }
+
+  const headerRow = rawRows[0].map((h, idx) => {
+    const clean = String(h ?? '').trim();
+    return clean || `Column_${idx + 1}`;
+  });
+
+  // Ensure unique header names while preserving order
+  const seen = new Map();
+  const headers = headerRow.map((h) => {
+    const count = seen.get(h) || 0;
+    seen.set(h, count + 1);
+    return count === 0 ? h : `${h}_${count + 1}`;
+  });
+
+  const rows = [];
+  for (let i = 1; i < rawRows.length; i += 1) {
+    const entry = rawRows[i];
+    const cells = Array.isArray(entry) ? entry : entry.cells;
+    const rowNumber = Array.isArray(entry) ? i + 1 : entry.rowNumber;
+    const hasAnyValue = cells.some((c) => String(c ?? '').trim() !== '');
+    if (!hasAnyValue) continue;
+
+    const record = {};
+    for (let c = 0; c < headers.length; c += 1) {
+      record[headers[c]] = cells[c] !== undefined && cells[c] !== null ? String(cells[c]).trim() : '';
+    }
+    rows.push({ rowNumber, raw: record, columnCount: cells.length });
+  }
+
+  if (rows.length === 0) {
+    throw new Error(emptyRowsError);
+  }
+
+  return { headers, rows };
+}
+
+function formatExcelCell(rawVal, formattedVal) {
+  if (rawVal === null || rawVal === undefined || rawVal === '') {
+    return formattedVal !== undefined && formattedVal !== null ? String(formattedVal).trim() : '';
+  }
+
+  if (rawVal instanceof Date && !Number.isNaN(rawVal.getTime())) {
+    // Round to nearest minute to eliminate BIFF8/serial sub-second rounding drift
+    const rounded = new Date(Math.round(rawVal.getTime() / 60000) * 60000);
+    const iso = rounded.toISOString();
+    return iso.endsWith('T00:00:00.000Z') ? iso.slice(0, 10) : iso.slice(0, 19).replace('T', ' ');
+  }
+
+  if (typeof rawVal === 'number') {
+    const fmt = formattedVal !== undefined && formattedVal !== null ? String(formattedVal).trim() : '';
+    if (fmt.endsWith('%')) {
+      return fmt;
+    }
+    return Number.isFinite(rawVal) ? String(rawVal) : '';
+  }
+
+  return String(rawVal).trim();
+}
+
 export function parseCsvBuffer(buffer) {
+  if (!buffer || buffer.length === 0) {
+    throw new Error('The uploaded CSV file is empty.');
+  }
   const text = buffer.toString('utf8');
   if (!text.trim()) {
     throw new Error('The uploaded CSV file is empty.');
@@ -22,43 +118,129 @@ export function parseCsvBuffer(buffer) {
     throw new Error(`Invalid CSV format: ${err.message}`);
   }
 
-  if (!Array.isArray(rawRows) || rawRows.length < 2) {
-    throw new Error(
-      'CSV must include a header row and at least one data row.',
+  return buildNormalizedTable(rawRows, {
+    minRowsError: 'CSV must include a header row and at least one data row.',
+    emptyRowsError: 'CSV contains headers but no non-empty data rows.',
+  });
+}
+
+export function parseExcelBuffer(buffer) {
+  if (!buffer || buffer.length === 0) {
+    throw new Error('The uploaded Excel file is empty.');
+  }
+
+  let workbook;
+  try {
+    workbook = XLSX.read(buffer, {
+      type: 'buffer',
+      cellDates: true,
+      cellNF: true,
+      cellText: true,
+    });
+  } catch (err) {
+    throw new Error(`Invalid or corrupted Excel file: ${err.message}`);
+  }
+
+  const sheetNames = Array.isArray(workbook?.SheetNames) ? workbook.SheetNames : [];
+  if (sheetNames.length === 0) {
+    throw new Error('The uploaded Excel file contains no worksheets.');
+  }
+
+  // Pick the first worksheet that contains at least one non-empty cell
+  let selectedRowsRaw = null;
+  let selectedRowsFmt = null;
+  for (const name of sheetNames) {
+    const sheet = workbook.Sheets?.[name];
+    if (!sheet) continue;
+    const rawGrid = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, defval: '' });
+    const hasContent = rawGrid.some(
+      (row) => Array.isArray(row) && row.some((cell) => String(cell ?? '').trim() !== ''),
     );
-  }
-
-  const headerRow = rawRows[0].map((h, idx) => {
-    const clean = String(h || '').trim();
-    return clean || `Column_${idx + 1}`;
-  });
-
-  // Ensure unique header names while preserving order
-  const seen = new Map();
-  const headers = headerRow.map((h) => {
-    const count = seen.get(h) || 0;
-    seen.set(h, count + 1);
-    return count === 0 ? h : `${h}_${count + 1}`;
-  });
-
-  const rows = [];
-  for (let i = 1; i < rawRows.length; i += 1) {
-    const cells = rawRows[i];
-    const hasAnyValue = cells.some((c) => String(c || '').trim() !== '');
-    if (!hasAnyValue) continue;
-
-    const record = {};
-    for (let c = 0; c < headers.length; c += 1) {
-      record[headers[c]] = cells[c] !== undefined ? String(cells[c]).trim() : '';
+    if (hasContent) {
+      selectedRowsRaw = rawGrid;
+      selectedRowsFmt = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: false, defval: '' });
+      break;
     }
-    rows.push({ rowNumber: i + 1, raw: record, columnCount: cells.length });
   }
 
-  if (rows.length === 0) {
-    throw new Error('CSV contains headers but no non-empty data rows.');
+  if (!selectedRowsRaw) {
+    throw new Error('The uploaded Excel worksheet is empty.');
   }
 
-  return { headers, rows };
+  // Collect non-empty rows while preserving 1-based Excel row numbers
+  const nonEmptyRows = [];
+  for (let r = 0; r < selectedRowsRaw.length; r += 1) {
+    const rawRow = Array.isArray(selectedRowsRaw[r]) ? selectedRowsRaw[r] : [];
+    const fmtRow = Array.isArray(selectedRowsFmt[r]) ? selectedRowsFmt[r] : [];
+    const maxLen = Math.max(rawRow.length, fmtRow.length);
+    const cells = [];
+    for (let c = 0; c < maxLen; c += 1) {
+      cells.push(formatExcelCell(rawRow[c], fmtRow[c]));
+    }
+    if (cells.some((v) => v !== '')) {
+      nonEmptyRows.push({ rowNumber: r + 1, cells });
+    }
+  }
+
+  if (nonEmptyRows.length < 2) {
+    throw new Error('Excel worksheet must include a header row and at least one data row.');
+  }
+
+  // Trim leading/trailing empty columns across all non-empty rows
+  let minCol = Infinity;
+  let maxCol = -1;
+  for (const row of nonEmptyRows) {
+    for (let c = 0; c < row.cells.length; c += 1) {
+      if (row.cells[c] !== '') {
+        if (c < minCol) minCol = c;
+        if (c > maxCol) maxCol = c;
+      }
+    }
+  }
+
+  if (maxCol < minCol) {
+    throw new Error('The uploaded Excel worksheet is empty.');
+  }
+
+  const trimmedHeaderCells = nonEmptyRows[0].cells.slice(minCol, maxCol + 1);
+  if (trimmedHeaderCells.every((h) => h === '')) {
+    throw new Error('Excel worksheet is missing a header row.');
+  }
+
+  const tableRows = [
+    trimmedHeaderCells,
+    ...nonEmptyRows.slice(1).map((row) => ({
+      rowNumber: row.rowNumber,
+      cells: row.cells.slice(minCol, maxCol + 1),
+    })),
+  ];
+
+  return buildNormalizedTable(tableRows, {
+    minRowsError: 'Excel worksheet must include a header row and at least one data row.',
+    emptyRowsError: 'Excel worksheet contains headers but no non-empty data rows.',
+  });
+}
+
+export function parseSpreadsheetBuffer(buffer, originalFilename = '', mimeType = '') {
+  const ext = getFileExtension(originalFilename);
+  const mime = String(mimeType || '').trim().toLowerCase();
+
+  if (ext === '.xlsx' || ext === '.xls') {
+    return parseExcelBuffer(buffer);
+  }
+  if (ext === '.csv') {
+    return parseCsvBuffer(buffer);
+  }
+  if (!ext) {
+    if (EXCEL_MIME_TYPES.has(mime)) {
+      return parseExcelBuffer(buffer);
+    }
+    if (CSV_MIME_TYPES.has(mime)) {
+      return parseCsvBuffer(buffer);
+    }
+  }
+
+  throw new Error('Unsupported file format. Only .csv, .xlsx, and .xls files are allowed.');
 }
 
 export function suggestMapping(headers, savedMapping = {}) {

@@ -19,6 +19,14 @@ import SectionHeader from '../components/common/SectionHeader';
 import StatusBadge from '../components/common/StatusBadge';
 import { useDashboard } from '../context/useDashboard';
 
+const ALLOWED_UPLOAD_EXTENSIONS = ['.csv', '.xlsx', '.xls'];
+
+function isSupportedSpreadsheetFile(file) {
+  if (!file?.name) return false;
+  const lower = file.name.trim().toLowerCase();
+  return ALLOWED_UPLOAD_EXTENSIONS.some((ext) => lower.endsWith(ext));
+}
+
 const MAPPING_FIELDS = [
   { key: 'dateColumn', label: 'Record Date (for date filters & timeline)' },
   { key: 'primaryKeyColumn', label: 'Primary ID / Reference' },
@@ -94,7 +102,11 @@ export default function DataUploadPage() {
       return;
     }
     if (!selectedFile) {
-      setErrorMsg('Please choose a CSV file first.');
+      setErrorMsg('Please choose a CSV or Excel (.csv, .xlsx, .xls) file first.');
+      return;
+    }
+    if (!isSupportedSpreadsheetFile(selectedFile)) {
+      setErrorMsg('Unsupported file format. Please select a .csv, .xlsx, or .xls file.');
       return;
     }
 
@@ -127,10 +139,15 @@ export default function DataUploadPage() {
 
   const handleFileChange = (e) => {
     const file = e.target.files?.[0] || null;
-    setSelectedFile(file);
     setPreviewData(null);
     setMapping(null);
     setImportResult(null);
+    if (file && !isSupportedSpreadsheetFile(file)) {
+      setSelectedFile(null);
+      setErrorMsg('Unsupported file format. Only .csv, .xlsx, and .xls files are allowed.');
+      return;
+    }
+    setSelectedFile(file);
     setErrorMsg('');
   };
 
@@ -224,7 +241,7 @@ export default function DataUploadPage() {
     <div className="flex flex-col gap-6">
       <SectionHeader
         title="Data Upload"
-        description="Upload CSV files directly into MongoDB. Validate headers, configure column mapping, detect duplicates, and preserve original files."
+        description="Upload CSV or Excel (.csv, .xlsx, .xls) files directly into MongoDB. Validate headers, configure column mapping, detect duplicates, and preserve original files."
       />
 
       {/* Step 1: Department & File Selection */}
@@ -232,11 +249,11 @@ export default function DataUploadPage() {
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-sm font-semibold text-navy-900 sm:text-base">
-              1. Select Department & CSV File
+              1. Select Department &amp; Spreadsheet File
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
-              CSV workflows: Sales Data CSV (Sales), Inventory CSV (Inventory),
-              and Total Summary CSV (Imports).
+              Supported formats: .csv, .xlsx, and .xls across Sales, Inventory,
+              Imports, Logistics, Finance, and HR.
             </p>
           </div>
           {selectedDept && (
@@ -266,11 +283,11 @@ export default function DataUploadPage() {
 
           <div className="lg:col-span-5">
             <label className="mb-1.5 block text-xs font-semibold text-navy-900">
-              CSV File (.csv up to 15 MB) *
+              Spreadsheet File (.csv, .xlsx, .xls up to 15 MB) *
             </label>
             <input
               type="file"
-              accept=".csv,text/csv"
+              accept=".csv,.xlsx,.xls,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
               onChange={handleFileChange}
               className="block min-h-10 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-700 file:mr-3 file:rounded-md file:border-0 file:bg-navy-900 file:px-3 file:py-1 file:text-xs file:font-semibold file:text-white hover:file:bg-navy-800"
             />
@@ -334,8 +351,8 @@ export default function DataUploadPage() {
                     2. Column Mapping & Duplicate Key Rules
                   </h2>
                   <p className="text-xs text-slate-500">
-                    Map your actual CSV columns to optional dashboard roles. All
-                    original CSV columns are preserved regardless of mapping.
+                    Map your uploaded file columns to optional dashboard roles. All
+                    original columns are preserved regardless of mapping.
                   </p>
                 </div>
               </div>
@@ -489,7 +506,7 @@ export default function DataUploadPage() {
                     <strong>
                       {Number(previewData.summary?.newRowsCount || 0).toLocaleString()}
                     </strong>{' '}
-                    record(s) from this CSV. Upload history and audit logs will be
+                    record(s) from this file. Upload history and audit logs will be
                     preserved, and existing data will remain untouched if validation or
                     import fails.
                   </p>
@@ -505,7 +522,7 @@ export default function DataUploadPage() {
                     {previewData.summary.totalDuplicatesCount} duplicate row(s)
                     found
                     {previewData.replaceExistingOnConfirm
-                      ? ' inside the uploaded CSV.'
+                      ? ' inside the uploaded file.'
                       : '. Existing database records are never silently overwritten.'}
                   </span>
                 </div>
@@ -636,10 +653,10 @@ export default function DataUploadPage() {
             <FileSpreadsheet className="h-4.5 w-4.5 text-navy-800" />
             <div>
               <h2 className="text-sm font-semibold text-navy-900 sm:text-base">
-                CSV Upload History
+                File Upload History
               </h2>
               <p className="text-xs text-slate-500">
-                Original uploaded CSV files are preserved and downloadable.
+                Original uploaded CSV and Excel files are preserved and downloadable.
               </p>
             </div>
           </div>
@@ -673,8 +690,8 @@ export default function DataUploadPage() {
         {uploadHistory.length === 0 ? (
           <div className="p-5">
             <EmptyState
-              title="No CSV files uploaded yet"
-              description="Uploaded CSV files and their import summaries will appear here."
+              title="No files uploaded yet"
+              description="Uploaded CSV or Excel files and their import summaries will appear here."
             />
           </div>
         ) : (

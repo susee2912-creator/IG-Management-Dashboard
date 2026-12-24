@@ -48,11 +48,14 @@ export function createApp() {
   app.use((err, _req, res, _next) => {
     if (err instanceof multer.MulterError) {
       if (err.code === 'LIMIT_FILE_SIZE') {
-        return res.status(400).json({ error: 'CSV file exceeds the 15 MB limit.' });
+        return res.status(400).json({ error: 'Uploaded file exceeds the 15 MB limit.' });
       }
       return res.status(400).json({ error: err.message });
     }
-    if (err?.message === 'Only .csv files are allowed.') {
+    if (
+      err?.message === 'Only .csv, .xlsx, and .xls files are allowed.' ||
+      err?.message === 'Only .csv files are allowed.'
+    ) {
       return res.status(400).json({ error: err.message });
     }
 

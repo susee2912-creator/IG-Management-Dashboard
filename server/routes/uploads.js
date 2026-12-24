@@ -16,7 +16,8 @@ import { recordAudit } from '../services/auditService.js';
 import {
   buildCanonicalFields,
   computeRowHash,
-  parseCsvBuffer,
+  isAllowedSpreadsheetFile,
+  parseSpreadsheetBuffer,
   preserveUploadedCsvFile,
   suggestMapping,
   validateCsvMappingAgainstHeaders,
@@ -53,14 +54,8 @@ const uploadMiddleware = multer({
     fileSize: 15 * 1024 * 1024, // 15 MB max
   },
   fileFilter(_req, file, cb) {
-    const name = (file.originalname || '').toLowerCase();
-    const isCsv =
-      name.endsWith('.csv') ||
-      file.mimetype === 'text/csv' ||
-      file.mimetype === 'application/vnd.ms-excel' ||
-      file.mimetype === 'text/plain';
-    if (!isCsv) {
-      cb(new Error('Only .csv files are allowed.'));
+    if (!isAllowedSpreadsheetFile(file.originalname, file.mimetype)) {
+      cb(new Error('Only .csv, .xlsx, and .xls files are allowed.'));
       return;
     }
     cb(null, true);
@@ -87,7 +82,7 @@ router.post(
   async (req, res, next) => {
     try {
       if (!req.file) {
-        return res.status(400).json({ error: 'Please select a CSV file to preview.' });
+        return res.status(400).json({ error: 'Please select a CSV or Excel file (.csv, .xlsx, .xls) to preview.' });
       }
 
       const { departmentId } = req.body;
@@ -96,7 +91,11 @@ router.post(
         return res.status(404).json({ error: 'Selected department was not found.' });
       }
 
-      const { headers, rows } = parseCsvBuffer(req.file.buffer);
+      const { headers, rows } = parseSpreadsheetBuffer(
+        req.file.buffer,
+        req.file.originalname,
+        req.file.mimetype,
+      );
       const savedMapping = dept.csvMapping?.toObject ? dept.csvMapping.toObject() : {};
       const customMapping = parseMappingFromBody(req.body.mapping);
       const effectiveMapping = customMapping
@@ -203,7 +202,7 @@ router.post(
         previewRows: evaluatedRows.slice(0, 100),
       });
     } catch (err) {
-      return res.status(400).json({ error: err.message || 'CSV validation failed.' });
+      return res.status(400).json({ error: err.message || 'File validation failed.' });
     }
   },
 );
@@ -216,7 +215,7 @@ router.post(
   async (req, res, next) => {
     try {
       if (!req.file) {
-        return res.status(400).json({ error: 'CSV file is required to confirm import.' });
+        return res.status(400).json({ error: 'A CSV or Excel file (.csv, .xlsx, .xls) is required to confirm import.' });
       }
 
       const { departmentId, duplicateMode = 'skip', saveMapping = 'false' } = req.body;
@@ -225,7 +224,11 @@ router.post(
         return res.status(404).json({ error: 'Selected department was not found.' });
       }
 
-      const { headers, rows } = parseCsvBuffer(req.file.buffer);
+      const { headers, rows } = parseSpreadsheetBuffer(
+        req.file.buffer,
+        req.file.originalname,
+        req.file.mimetype,
+      );
       const savedMapping = dept.csvMapping?.toObject ? dept.csvMapping.toObject() : {};
       const customMapping = parseMappingFromBody(req.body.mapping);
       const effectiveMapping = customMapping
@@ -333,7 +336,7 @@ router.post(
       if (replaceExistingOnConfirm && rowsToInsert.length === 0) {
         return res.status(400).json({
           error:
-            'No valid rows found in the uploaded CSV. Existing records were not modified.',
+            'No valid rows found in the uploaded file. Existing records were not modified.',
         });
       }
 
