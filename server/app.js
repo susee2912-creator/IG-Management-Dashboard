@@ -45,7 +45,7 @@ export function createApp() {
     res.status(404).json({ error: 'API endpoint not found.' });
   });
 
-  app.use((err, _req, res, _next) => {
+  app.use((err, req, res, _next) => {
     if (err instanceof multer.MulterError) {
       if (err.code === 'LIMIT_FILE_SIZE') {
         return res.status(400).json({ error: 'Uploaded file exceeds the 15 MB limit.' });
@@ -60,6 +60,12 @@ export function createApp() {
     }
 
     const status = err.status || 500;
+    if (status >= 500) {
+      console.error(
+        `[IG Dashboard API] ${req.method} ${req.originalUrl} -> ${status} (${err.name || 'Error'}${err.code ? ` code=${err.code}` : ''}): ${err.message}`,
+        err.stack || err,
+      );
+    }
     return res.status(status).json({
       error: status >= 500 ? 'Internal server error.' : err.message,
       ...(APP_ENV === 'test' && status >= 500 ? { detail: err.message } : {}),

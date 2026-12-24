@@ -1050,4 +1050,90 @@ describe('Core Dashboard Auth, RBAC, Overview, Departments, CSV Uploads & Audit 
     assert.ok(names.includes('finance_batch.xlsx'));
     assert.ok(names.includes('hr_batch.xls'));
   });
+
+  it('8. Regression: Logistics dashboard handles large unindexed datasets (dateRange=all&limit=200) without MongoDB 32MB sort error and logs 500 errors', async () => {
+    // Verify compound sort index is registered on DepartmentRecord schema
+    const indexes = DepartmentRecord.schema.indexes();
+    assert.ok(
+      indexes.some(
+        ([spec]) =>
+          spec.departmentId === 1 &&
+          spec.environment === 1 &&
+          spec.recordDate === -1 &&
+          spec.createdAt === -1,
+      ),
+      'DepartmentRecord should define the compound sort index',
+    );
+
+    // Insert 250 Logistics records including rows with null recordDate
+    const adminUserDoc = await DepartmentRecord.findOne({ departmentId: 'logistics' }).select('createdBy createdByName');
+    const docs = [];
+    for (let i = 0; i < 250; i += 1) {
+      const hasDate = i % 5 !== 0;
+      const day = String((i % 20) + 1).padStart(2, '0');
+      docs.push({
+        departmentId: 'logistics',
+        environment: 'test',
+        recordDate: hasDate ? new Date(`2026-11-${day}T00:00:00.000Z`) : null,
+        canonical: {
+          primaryId: `TRP-REG-${i}`,
+          category: 'Mumbai-Delhi',
+          status: hasDate ? 'Delivered' : 'Pending',
+          location: 'Mumbai',
+          quantity: 10,
+          amount: 12000,
+        },
+        data: {
+          'Trip ID': `TRP-REG-${i}`,
+          Route: 'Mumbai-Delhi',
+          'PO Status': hasDate ? 'Delivered' : 'Pending',
+          'DISPATCH LOCATION': 'Mumbai',
+        },
+        rowHash: `logistics-reg-hash-${i}`,
+        sourceType: 'csv',
+        createdBy: adminUserDoc.createdBy,
+        createdByName: adminUserDoc.createdByName,
+      });
+    }
+    await DepartmentRecord.insertMany(docs);
+
+    const res = await request(app)
+      .get('/api/departments/logistics/dashboard?dateRange=all&limit=200')
+      .set('Authorization', `Bearer ${superAdminToken}`);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.pagination.limit, 200);
+    assert.ok(res.body.pagination.total >= 252);
+    assert.equal(res.body.records.length, 200);
+
+    // Dated records must appear before null recordDate records in descending order
+    const firstDate = res.body.records[0].recordDate;
+    assert.ok(firstDate, 'First record should have a valid recordDate');
+    for (let i = 1; i < res.body.records.length; i += 1) {
+      const prev = res.body.records[i - 1].recordDate
+        ? new Date(res.body.records[i - 1].recordDate).getTime()
+        : -Infinity;
+      const curr = res.body.records[i].recordDate
+        ? new Date(res.body.records[i].recordDate).getTime()
+        : -Infinity;
+      assert.ok(prev >= curr, 'Records should be sorted by recordDate descending');
+    }
+
+    // Verify 500 error middleware logs underlying exception details
+    const loggedErrors = [];
+    const origConsoleError = console.error;
+    console.error = (...args) => loggedErrors.push(args.map(String).join(' '));
+    try {
+      const errRes = await request(app)
+        .get('/api/departments/logistics/records/not-a-valid-object-id')
+        .set('Authorization', `Bearer ${superAdminToken}`);
+      assert.equal(errRes.status, 500);
+      assert.equal(errRes.body.error, 'Internal server error.');
+      assert.ok(
+        loggedErrors.some((msg) => msg.includes('/api/departments/logistics/records/not-a-valid-object-id')),
+        'Global error handler should log 500 exceptions',
+      );
+    } finally {
+      console.error = origConsoleError;
+    }
+  });
 });

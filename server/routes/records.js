@@ -23,6 +23,12 @@ function escapeRegex(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+function getSortableTimestamp(value) {
+  if (!value) return -Infinity;
+  const ms = new Date(value).getTime();
+  return Number.isNaN(ms) ? -Infinity : ms;
+}
+
 router.get(
   '/:departmentId/dashboard',
   authorizeDepartmentAccess('read'),
@@ -52,10 +58,17 @@ router.get(
         baseQuery.recordDate = dateWindow;
       }
 
-      // Fetch distinct filter options within the date window
-      const dateFilteredRecords = await DepartmentRecord.find(baseQuery).sort({
-        recordDate: -1,
-        createdAt: -1,
+      // Sort in Node.js after lean fetch so large departments (e.g., 28k+ Logistics rows)
+      // cannot trigger MongoDB's 32 MB unindexed in-memory sort limit (code 292).
+      const dateFilteredRecords = await DepartmentRecord.find(baseQuery).lean();
+      dateFilteredRecords.sort((a, b) => {
+        const aRec = getSortableTimestamp(a.recordDate);
+        const bRec = getSortableTimestamp(b.recordDate);
+        if (bRec !== aRec) return bRec > aRec ? 1 : -1;
+        const aCreated = getSortableTimestamp(a.createdAt);
+        const bCreated = getSortableTimestamp(b.createdAt);
+        if (bCreated !== aCreated) return bCreated > aCreated ? 1 : -1;
+        return 0;
       });
 
       const statusOptions = Array.from(

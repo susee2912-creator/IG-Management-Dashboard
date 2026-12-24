@@ -81,6 +81,13 @@ departmentRecordSchema.index(
   { unique: true },
 );
 
+departmentRecordSchema.index({
+  departmentId: 1,
+  environment: 1,
+  recordDate: -1,
+  createdAt: -1,
+});
+
 export const DepartmentRecord = mongoose.model(
   'DepartmentRecord',
   departmentRecordSchema,
