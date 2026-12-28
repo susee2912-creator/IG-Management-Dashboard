@@ -11,7 +11,9 @@ import { DepartmentRecord } from '../models/DepartmentRecord.js';
 import { recordAudit } from '../services/auditService.js';
 import { buildCanonicalFields, computeRowHash } from '../services/csvService.js';
 import {
-  buildDepartmentAnalytics,
+  buildAnalyticsProjectionStage,
+  createDepartmentAnalyticsAccumulator,
+  createInventoryValuationAccumulator,
   resolveDateWindow,
 } from '../services/dashboardService.js';
 
@@ -23,10 +25,31 @@ function escapeRegex(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function getSortableTimestamp(value) {
-  if (!value) return -Infinity;
-  const ms = new Date(value).getTime();
-  return Number.isNaN(ms) ? -Infinity : ms;
+const CURSOR_BATCH_SIZE = 250;
+
+function matchesSearchQuery(rec, searchLower) {
+  if (!searchLower) return true;
+  const dataValues = Object.values(rec?.data || {});
+  return dataValues.some(
+    (val) => val !== null && val !== undefined && String(val).toLowerCase().includes(searchLower),
+  );
+}
+
+async function computeStreamingInventoryBasis(query, searchLower = '') {
+  const invValAcc = createInventoryValuationAccumulator();
+  const selectFields = searchLower
+    ? 'canonical data'
+    : { canonical: 1, 'data.Quantity': 1, 'data.Rate': 1, 'data.List Price': 1 };
+  const cursor = DepartmentRecord.find(query)
+    .select(selectFields)
+    .lean()
+    .cursor({ batchSize: CURSOR_BATCH_SIZE });
+
+  for await (const rec of cursor) {
+    if (searchLower && !matchesSearchQuery(rec, searchLower)) continue;
+    invValAcc.add(rec);
+  }
+  return invValAcc.finalize();
 }
 
 router.get(
@@ -47,7 +70,7 @@ router.get(
         limit = 50,
       } = req.query;
 
-      const department = await Department.findOne({ id: departmentId });
+      const department = await Department.findOne({ id: departmentId }).lean();
       if (!department) {
         return res.status(404).json({ error: 'Department not found.' });
       }
@@ -58,69 +81,85 @@ router.get(
         baseQuery.recordDate = dateWindow;
       }
 
-      // Sort in Node.js after lean fetch so large departments (e.g., 28k+ Logistics rows)
-      // cannot trigger MongoDB's 32 MB unindexed in-memory sort limit (code 292).
-      const dateFilteredRecords = await DepartmentRecord.find(baseQuery).lean();
-      dateFilteredRecords.sort((a, b) => {
-        const aRec = getSortableTimestamp(a.recordDate);
-        const bRec = getSortableTimestamp(b.recordDate);
-        if (bRec !== aRec) return bRec > aRec ? 1 : -1;
-        const aCreated = getSortableTimestamp(a.createdAt);
-        const bCreated = getSortableTimestamp(b.createdAt);
-        if (bCreated !== aCreated) return bCreated > aCreated ? 1 : -1;
-        return 0;
-      });
-
-      const statusOptions = Array.from(
-        new Set(
-          dateFilteredRecords
-            .map((r) => r.canonical?.status)
-            .filter(Boolean),
-        ),
-      ).sort();
-
-      const categoryOptions = Array.from(
-        new Set(
-          dateFilteredRecords
-            .map((r) => r.canonical?.category)
-            .filter(Boolean),
-        ),
-      ).sort();
-
-      const locationOptions = Array.from(
-        new Set(
-          dateFilteredRecords
-            .map((r) => r.canonical?.location)
-            .filter(Boolean),
-        ),
-      ).sort();
-
-      const searchLower = search.trim().toLowerCase();
-      const filteredRecords = dateFilteredRecords.filter((rec) => {
-        if (status !== 'all' && rec.canonical?.status !== status) return false;
-        if (category !== 'all' && rec.canonical?.category !== category) return false;
-        if (location !== 'all' && rec.canonical?.location !== location) return false;
-
-        if (!searchLower) return true;
-        const dataValues = Object.values(rec.data || {});
-        return dataValues.some(
-          (val) => val !== null && val !== undefined && String(val).toLowerCase().includes(searchLower),
-        );
-      });
-
-      const analytics = buildDepartmentAnalytics(filteredRecords, department);
+      const filteredQuery = { ...baseQuery };
+      if (status !== 'all') filteredQuery['canonical.status'] = status;
+      if (category !== 'all') filteredQuery['canonical.category'] = category;
+      if (location !== 'all') filteredQuery['canonical.location'] = location;
 
       const pageNum = Math.max(Number(page) || 1, 1);
       const pageSize = Math.min(Math.max(Number(limit) || 50, 1), 200);
       const startIdx = (pageNum - 1) * pageSize;
-      const pagedRecords = filteredRecords.slice(startIdx, startIdx + pageSize);
+      const searchLower = search.trim().toLowerCase();
 
-      const recentUploads = await CsvUpload.find({
-        departmentId,
-        environment: APP_ENV,
-      })
-        .sort({ createdAt: -1 })
-        .limit(5);
+      const [rawStatuses, rawCategories, rawLocations, recentUploads] = await Promise.all([
+        DepartmentRecord.distinct('canonical.status', baseQuery),
+        DepartmentRecord.distinct('canonical.category', baseQuery),
+        DepartmentRecord.distinct('canonical.location', baseQuery),
+        CsvUpload.find({
+          departmentId,
+          environment: APP_ENV,
+        })
+          .sort({ createdAt: -1 })
+          .limit(5)
+          .lean(),
+      ]);
+
+      const statusOptions = rawStatuses.filter(Boolean).sort();
+      const categoryOptions = rawCategories.filter(Boolean).sort();
+      const locationOptions = rawLocations.filter(Boolean).sort();
+
+      const invBasis =
+        departmentId === 'inventory'
+          ? await computeStreamingInventoryBasis(filteredQuery, searchLower)
+          : null;
+
+      const analyticsAcc = createDepartmentAnalyticsAccumulator(department, { invBasis });
+      let pagedRecords = [];
+      let totalMatching = 0;
+
+      if (!searchLower) {
+        // Fetch only the requested page of full records while streaming stripped projections for analytics,
+        // preventing 28k+ full documents from ever residing in Node.js heap simultaneously.
+        const pagedPromise = DepartmentRecord.find(filteredQuery)
+          .sort({ recordDate: -1, createdAt: -1, _id: -1 })
+          .skip(startIdx)
+          .limit(pageSize)
+          .allowDiskUse(true)
+          .lean();
+
+        const analyticsCursor = DepartmentRecord.aggregate([
+          { $match: filteredQuery },
+          buildAnalyticsProjectionStage({ includeDataKeys: true }),
+        ])
+          .allowDiskUse(true)
+          .cursor({ batchSize: CURSOR_BATCH_SIZE });
+
+        const analyticsPromise = (async () => {
+          for await (const projectedRec of analyticsCursor) {
+            analyticsAcc.add(projectedRec);
+          }
+        })();
+
+        [pagedRecords] = await Promise.all([pagedPromise, analyticsPromise]);
+        totalMatching = analyticsAcc.getTotalCount();
+      } else {
+        const searchCursor = DepartmentRecord.find(filteredQuery)
+          .sort({ recordDate: -1, createdAt: -1, _id: -1 })
+          .allowDiskUse(true)
+          .lean()
+          .cursor({ batchSize: CURSOR_BATCH_SIZE });
+
+        for await (const rec of searchCursor) {
+          if (!matchesSearchQuery(rec, searchLower)) continue;
+          if (totalMatching >= startIdx && pagedRecords.length < pageSize) {
+            pagedRecords.push(rec);
+          }
+          totalMatching += 1;
+          analyticsAcc.add(rec);
+        }
+      }
+
+      const analytics = analyticsAcc.finalize();
 
       return res.json({
         department,
@@ -133,8 +172,8 @@ router.get(
         pagination: {
           page: pageNum,
           limit: pageSize,
-          total: filteredRecords.length,
-          totalPages: Math.max(Math.ceil(filteredRecords.length / pageSize), 1),
+          total: totalMatching,
+          totalPages: Math.max(Math.ceil(totalMatching / pageSize), 1),
         },
         records: pagedRecords,
         recentUploads,

@@ -1136,4 +1136,118 @@ describe('Core Dashboard Auth, RBAC, Overview, Departments, CSV Uploads & Audit 
       console.error = origConsoleError;
     }
   });
+
+  it('9. Regression: Streaming dashboard & overview handle large Logistics datasets with accurate totals, charts, sorting, date filters & search', async () => {
+    const { buildDepartmentAnalytics } = await import('../services/dashboardService.js');
+    const logisticsDept = await Department.findOne({ id: 'logistics' }).lean();
+    const adminUserDoc = await DepartmentRecord.findOne({ departmentId: 'logistics' }).select(
+      'createdBy createdByName',
+    );
+
+    const beforeLogisticsCount = await DepartmentRecord.countDocuments({
+      departmentId: 'logistics',
+      environment: 'test',
+    });
+
+    // Insert 4,000 wide synthetic Logistics records (spread across dates, statuses, categories, and null dates)
+    const batchSize = 1000;
+    const totalSynthetic = 4000;
+    const syntheticPadding = 'X'.repeat(400);
+    for (let offset = 0; offset < totalSynthetic; offset += batchSize) {
+      const docs = [];
+      for (let j = 0; j < batchSize; j += 1) {
+        const idx = offset + j;
+        const hasDate = idx % 10 !== 0;
+        const day = String((idx % 28) + 1).padStart(2, '0');
+        const route = idx % 2 === 0 ? 'Mumbai-Delhi' : 'Pune-Chennai';
+        const status = idx % 3 === 0 ? 'In Transit' : 'Delivered';
+        const loc = idx % 4 === 0 ? 'Taloja' : 'Nhava Sheva';
+        docs.push({
+          departmentId: 'logistics',
+          environment: 'test',
+          recordDate: hasDate ? new Date(`2026-10-${day}T00:00:00.000Z`) : null,
+          canonical: {
+            primaryId: `TRP-SCALE-${idx}`,
+            category: route,
+            status,
+            location: loc,
+            quantity: 5,
+            amount: 2500,
+            secondaryMetric: 42,
+          },
+          data: {
+            'Trip ID': `TRP-SCALE-${idx}`,
+            Route: route,
+            'PO Status': status,
+            'DISPATCH LOCATION': loc,
+            Notes: syntheticPadding,
+            'Driver Ref': `DRV-${idx}`,
+            'Extra Col': `VAL-${idx % 7}`,
+          },
+          rowHash: `logistics-scale-hash-${idx}`,
+          sourceType: 'csv',
+          createdBy: adminUserDoc.createdBy,
+          createdByName: adminUserDoc.createdByName,
+        });
+      }
+      await DepartmentRecord.insertMany(docs);
+    }
+
+    const expectedTotal = beforeLogisticsCount + totalSynthetic;
+
+    // 1. Verify streamed dashboard matches buildDepartmentAnalytics() on full records
+    const dashRes = await request(app)
+      .get('/api/departments/logistics/dashboard?dateRange=all&limit=200')
+      .set('Authorization', `Bearer ${superAdminToken}`);
+    assert.equal(dashRes.status, 200);
+    assert.equal(dashRes.body.pagination.total, expectedTotal);
+    assert.equal(dashRes.body.records.length, 200);
+    assert.ok(dashRes.body.analytics.columns.includes('Notes'));
+    assert.ok(dashRes.body.analytics.columns.includes('Extra Col'));
+
+    // Exact parity check against in-memory buildDepartmentAnalytics
+    const allLogisticsDocs = await DepartmentRecord.find({
+      departmentId: 'logistics',
+      environment: 'test',
+    }).lean();
+    const expectedAnalytics = buildDepartmentAnalytics(allLogisticsDocs, logisticsDept);
+    assert.deepEqual(dashRes.body.analytics.kpis, expectedAnalytics.kpis);
+    assert.deepEqual(dashRes.body.analytics.charts.byCategory, expectedAnalytics.charts.byCategory);
+    assert.deepEqual(dashRes.body.analytics.charts.timeline, expectedAnalytics.charts.timeline);
+    assert.equal(
+      dashRes.body.analytics.charts.byStatus.length,
+      expectedAnalytics.charts.byStatus.length,
+    );
+
+    // 2. Verify date filter + sorting descending
+    const dateRes = await request(app)
+      .get('/api/departments/logistics/dashboard?dateRange=custom&startDate=2026-10-15&endDate=2026-10-20&limit=50')
+      .set('Authorization', `Bearer ${superAdminToken}`);
+    assert.equal(dateRes.status, 200);
+    assert.ok(dateRes.body.pagination.total > 0 && dateRes.body.pagination.total < totalSynthetic);
+    assert.equal(dateRes.body.records.length, 50);
+    for (let i = 1; i < dateRes.body.records.length; i += 1) {
+      const prev = new Date(dateRes.body.records[i - 1].recordDate).getTime();
+      const curr = new Date(dateRes.body.records[i].recordDate).getTime();
+      assert.ok(prev >= curr);
+    }
+
+    // 3. Verify search streaming path works accurately
+    const searchRes = await request(app)
+      .get('/api/departments/logistics/dashboard?dateRange=all&search=TRP-SCALE-3999&limit=50')
+      .set('Authorization', `Bearer ${superAdminToken}`);
+    assert.equal(searchRes.status, 200);
+    assert.equal(searchRes.body.pagination.total, 1);
+    assert.equal(searchRes.body.records[0].canonical.primaryId, 'TRP-SCALE-3999');
+
+    // 4. Verify /api/overview streaming totals remain exact
+    const overviewRes = await request(app)
+      .get('/api/overview?dateRange=all')
+      .set('Authorization', `Bearer ${superAdminToken}`);
+    assert.equal(overviewRes.status, 200);
+    const logisticsSummary = overviewRes.body.departmentSummaries.find(
+      (d) => d.departmentId === 'logistics',
+    );
+    assert.equal(logisticsSummary.recordCount, expectedTotal);
+  });
 });

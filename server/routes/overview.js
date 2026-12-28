@@ -6,23 +6,28 @@ import { CsvUpload } from '../models/CsvUpload.js';
 import { Department } from '../models/Department.js';
 import { DepartmentRecord } from '../models/DepartmentRecord.js';
 import {
+  buildAnalyticsProjectionStage,
+  createCurrencyInferenceAccumulator,
+  createInventoryValuationAccumulator,
   detectCurrencyFromRecord,
   extractContainerRef,
   getVerifiedInventoryRecordValue,
-  inferCurrencyFromRecords,
   isImportRowCanceled,
+  normalizeProjectedRecord,
   resolveDateWindow,
-  verifyInventoryValuationBasis,
 } from '../services/dashboardService.js';
 
 const router = express.Router();
 
 router.use(authenticate);
 
+const CURSOR_BATCH_SIZE = 250;
+const UNSPECIFIED_CURRENCY_KEY = '__UNSPECIFIED__';
+
 router.get('/', async (req, res, next) => {
   try {
     const { dateRange = 'all', startDate, endDate } = req.query;
-    const allDepartments = await Department.find().sort({ code: 1 });
+    const allDepartments = await Department.find().sort({ code: 1 }).lean();
     const permittedDepartments = allDepartments.filter((dept) =>
       userHasDepartmentAccess(req.user, dept.id, 'read'),
     );
@@ -37,16 +42,33 @@ router.get('/', async (req, res, next) => {
       recordQuery.recordDate = dateWindow;
     }
 
-    const [records, uploads, recentActivity] = await Promise.all([
-      DepartmentRecord.find(recordQuery).select(
-        'departmentId recordDate canonical createdAt data',
-      ),
+    const invBasisPromise = permittedIds.includes('inventory')
+      ? (async () => {
+          const invValAcc = createInventoryValuationAccumulator();
+          const invCursor = DepartmentRecord.find({
+            ...recordQuery,
+            departmentId: 'inventory',
+          })
+            .select({ canonical: 1, 'data.Quantity': 1, 'data.Rate': 1, 'data.List Price': 1 })
+            .lean()
+            .cursor({ batchSize: CURSOR_BATCH_SIZE });
+          for await (const rec of invCursor) {
+            invValAcc.add(rec);
+          }
+          return invValAcc.hasRecords() ? invValAcc.finalize() : null;
+        })()
+      : Promise.resolve(null);
+
+    const [invBasis, uploads, recentActivity] = await Promise.all([
+      invBasisPromise,
       CsvUpload.find({
         environment: APP_ENV,
         departmentId: { $in: permittedIds },
       })
+        .select('_id')
         .sort({ createdAt: -1 })
-        .limit(20),
+        .limit(20)
+        .lean(),
       AuditLog.find({
         environment: APP_ENV,
         $or: [
@@ -55,22 +77,14 @@ router.get('/', async (req, res, next) => {
         ],
       })
         .sort({ createdAt: -1 })
-        .limit(12),
+        .limit(12)
+        .lean(),
     ]);
 
-    const invRecords = records.filter((r) => r.departmentId === 'inventory');
-    const invBasis = invRecords.length > 0 ? verifyInventoryValuationBasis(invRecords) : null;
-
-    const deptRecordsMap = new Map();
-    for (const rec of records) {
-      if (!deptRecordsMap.has(rec.departmentId)) deptRecordsMap.set(rec.departmentId, []);
-      deptRecordsMap.get(rec.departmentId).push(rec);
-    }
-
     const statsByDept = new Map();
+    const currencyAccByDept = new Map();
     for (const dept of permittedDepartments) {
-      const deptRecs = deptRecordsMap.get(dept.id) || [];
-      const curInfo = inferCurrencyFromRecords(deptRecs, dept.id);
+      currencyAccByDept.set(dept.id, createCurrencyInferenceAccumulator(dept.id));
       statsByDept.set(dept.id, {
         departmentId: dept.id,
         name: dept.name,
@@ -85,9 +99,7 @@ router.get('/', async (req, res, next) => {
         quantitySum: 0,
         containerRefs: new Set(),
         amountSum: 0,
-        multiCurrency: curInfo.multiCurrency,
-        defaultCurrency: curInfo.currency,
-        currencyTotals: new Map(),
+        rawCurrencyTotals: new Map(),
         valuationConfirmed: dept.id === 'inventory' ? Boolean(invBasis?.confirmed) : true,
         lastRecordAt: null,
       });
@@ -97,9 +109,26 @@ router.get('/', async (req, res, next) => {
     const overallContainerRefs = new Set();
     const overallCurrencyTotals = new Map();
     let totalQuantity = 0;
+    let totalRecords = 0;
 
-    for (const rec of records) {
+    // Stream lightweight projected records in batches instead of hydrating full Mongoose documents
+    const recordCursor = DepartmentRecord.aggregate([
+      { $match: recordQuery },
+      buildAnalyticsProjectionStage({ includeDataKeys: false }),
+    ])
+      .allowDiskUse(true)
+      .cursor({ batchSize: CURSOR_BATCH_SIZE });
+
+    for await (const rawRec of recordCursor) {
+      const rec = normalizeProjectedRecord(rawRec);
+      totalRecords += 1;
+
       const deptStat = statsByDept.get(rec.departmentId);
+      const currencyAcc = currencyAccByDept.get(rec.departmentId);
+      if (currencyAcc) {
+        currencyAcc.add(rec);
+      }
+
       const isImports = rec.departmentId === 'import-procurement';
       const isCanceled = isImports && isImportRowCanceled(rec);
       const containerRef = extractContainerRef(rec, rec.departmentId);
@@ -131,15 +160,11 @@ router.get('/', async (req, res, next) => {
               : null;
 
         if (!isCanceled && typeof effectiveAmt === 'number' && Number.isFinite(effectiveAmt)) {
-          const cur =
-            detectCurrencyFromRecord(rec) ||
-            deptStat.defaultCurrency ||
-            'INR';
-          deptStat.currencyTotals.set(cur, (deptStat.currencyTotals.get(cur) || 0) + effectiveAmt);
-          overallCurrencyTotals.set(cur, (overallCurrencyTotals.get(cur) || 0) + effectiveAmt);
-          if (!deptStat.multiCurrency) {
-            deptStat.amountSum += effectiveAmt;
-          }
+          const curKey = detectCurrencyFromRecord(rec) || UNSPECIFIED_CURRENCY_KEY;
+          deptStat.rawCurrencyTotals.set(
+            curKey,
+            (deptStat.rawCurrencyTotals.get(curKey) || 0) + effectiveAmt,
+          );
         }
 
         const recTime = rec.recordDate || rec.createdAt;
@@ -161,18 +186,34 @@ router.get('/', async (req, res, next) => {
     }
 
     const departmentSummaries = Array.from(statsByDept.values()).map(
-      ({ containerRefs, currencyTotals, defaultCurrency, ...rest }) => {
+      ({ containerRefs, rawCurrencyTotals, ...rest }) => {
+        const curInfo = currencyAccByDept.get(rest.departmentId).finalize();
+        const defaultCurrency = curInfo.currency;
+        const resolvedFallback = defaultCurrency || 'INR';
+
+        const currencyTotals = new Map();
+        let amountSum = 0;
+        for (const [rawCur, amt] of rawCurrencyTotals.entries()) {
+          const cur = rawCur === UNSPECIFIED_CURRENCY_KEY ? resolvedFallback : rawCur;
+          currencyTotals.set(cur, (currencyTotals.get(cur) || 0) + amt);
+          overallCurrencyTotals.set(cur, (overallCurrencyTotals.get(cur) || 0) + amt);
+          if (!curInfo.multiCurrency) {
+            amountSum += amt;
+          }
+        }
+
         const totalsByCurrency = Array.from(currencyTotals.entries()).map(([currency, amount]) => ({
           currency,
           amount: Number(amount.toFixed(2)),
         }));
         const singleAmount =
-          rest.multiCurrency || !rest.valuationConfirmed
+          curInfo.multiCurrency || !rest.valuationConfirmed
             ? null
-            : Number(rest.amountSum.toFixed(2));
+            : Number(amountSum.toFixed(2));
         return {
           ...rest,
-          currency: rest.multiCurrency ? null : defaultCurrency,
+          multiCurrency: curInfo.multiCurrency,
+          currency: curInfo.multiCurrency ? null : defaultCurrency,
           amountSum: singleAmount,
           totalsByCurrency,
           containerCount: containerRefs.size,
@@ -198,7 +239,7 @@ router.get('/', async (req, res, next) => {
         permittedDepartments: permittedDepartments.length,
         enabledDepartments: enabledCount,
         departmentsWithData,
-        totalRecords: records.length,
+        totalRecords,
         totalUploads: uploads.length,
         totalQuantity: Number(totalQuantity.toFixed(2)),
         numberOfContainers: overallContainerRefs.size,

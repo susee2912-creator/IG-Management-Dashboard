@@ -303,57 +303,147 @@ const INDIAN_NUMBER_FORMAT_REGEX = /^\s*₹?\s*-?\d{1,3}(,\d{2})*(,\d{3})(\.\d+)
 const INDIAN_GEO_CLUE_REGEX =
   /\b(india|mumbai|delhi|bangalore|bengaluru|chennai|kolkata|hyderabad|pune|ahmedabad|nashik|nagpur|indore|surat|jaipur|kochi|jmb|inr)\b/i;
 
-export function inferCurrencyFromRecords(records, departmentId) {
+export const ANALYTICS_DATA_FIELDS = [
+  'Document Currency',
+  'Currency',
+  'currency',
+  'CURRENCY',
+  'Canceled',
+  'Customer/Vendor Ref. No.',
+  'IntrSerial',
+  'Quantity',
+  'List Price',
+  'Rate',
+  'Row Total',
+  'Amount',
+  'Location',
+  'Warehouse Name',
+  'City',
+  'Group Name',
+  'Customer/Vendor Name',
+];
+
+/**
+ * Build a MongoDB $project stage that strips heavy unused CSV columns on the DB server
+ * while preserving key names (for table headers) and analytics-relevant field pairs.
+ */
+export function buildAnalyticsProjectionStage({ includeDataKeys = true } = {}) {
+  const dataAsEntries = {
+    $cond: [
+      { $eq: [{ $type: '$data' }, 'object'] },
+      { $objectToArray: '$data' },
+      [],
+    ],
+  };
+
+  const project = {
+    _id: 0,
+    departmentId: 1,
+    recordDate: 1,
+    createdAt: 1,
+    canonical: 1,
+    relevantData: {
+      $filter: {
+        input: dataAsEntries,
+        as: 'kv',
+        cond: { $in: ['$$kv.k', ANALYTICS_DATA_FIELDS] },
+      },
+    },
+  };
+
+  if (includeDataKeys) {
+    project.dataKeys = {
+      $map: {
+        input: dataAsEntries,
+        as: 'kv',
+        in: '$$kv.k',
+      },
+    };
+  }
+
+  return { $project: project };
+}
+
+/**
+ * Convert an aggregated record with `relevantData` entries back into a minimal `{ data }` shape.
+ */
+export function normalizeProjectedRecord(rec) {
+  if (!rec || !Array.isArray(rec.relevantData)) return rec;
+  const data = {};
+  for (const pair of rec.relevantData) {
+    if (pair && pair.k) {
+      data[pair.k] = pair.v;
+    }
+  }
+  return {
+    ...rec,
+    data,
+  };
+}
+
+export function createCurrencyInferenceAccumulator(departmentId) {
   const explicit = new Set();
   let indianFormatDetected = false;
   let indianGeoDetected = false;
+  let seenCount = 0;
 
-  for (let i = 0; i < records.length; i += 1) {
-    const rec = records[i];
-    const cur = detectCurrencyFromRecord(rec);
-    if (cur) {
-      explicit.add(cur);
-    }
-
-    if (!indianFormatDetected && i < 100) {
-      const data = rec?.data || {};
-      const amtRaw = data['Row Total'] ?? data['List Price'] ?? data.Rate ?? data.Amount;
-      if (typeof amtRaw === 'string' && INDIAN_NUMBER_FORMAT_REGEX.test(amtRaw.trim())) {
-        indianFormatDetected = true;
+  return {
+    add(rec) {
+      const cur = detectCurrencyFromRecord(rec);
+      if (cur) {
+        explicit.add(cur);
       }
-      if (!indianGeoDetected) {
-        const geoText = [
-          data.Location,
-          data['Warehouse Name'],
-          data.City,
-          data['Group Name'],
-          data['Customer/Vendor Name'],
-        ]
-          .filter(Boolean)
-          .join(' ');
-        if (INDIAN_GEO_CLUE_REGEX.test(geoText)) {
-          indianGeoDetected = true;
+
+      if (!indianFormatDetected && seenCount < 100) {
+        const data = rec?.data || {};
+        const amtRaw = data['Row Total'] ?? data['List Price'] ?? data.Rate ?? data.Amount;
+        if (typeof amtRaw === 'string' && INDIAN_NUMBER_FORMAT_REGEX.test(amtRaw.trim())) {
+          indianFormatDetected = true;
+        }
+        if (!indianGeoDetected) {
+          const geoText = [
+            data.Location,
+            data['Warehouse Name'],
+            data.City,
+            data['Group Name'],
+            data['Customer/Vendor Name'],
+          ]
+            .filter(Boolean)
+            .join(' ');
+          if (INDIAN_GEO_CLUE_REGEX.test(geoText)) {
+            indianGeoDetected = true;
+          }
         }
       }
-    }
-  }
+      seenCount += 1;
+    },
+    finalize() {
+      if (explicit.size > 1) {
+        return { multiCurrency: true, currency: null, currencies: Array.from(explicit) };
+      }
+      if (explicit.size === 1) {
+        const only = Array.from(explicit)[0];
+        return { multiCurrency: false, currency: only, currencies: [only] };
+      }
 
-  if (explicit.size > 1) {
-    return { multiCurrency: true, currency: null, currencies: Array.from(explicit) };
-  }
-  if (explicit.size === 1) {
-    const only = Array.from(explicit)[0];
-    return { multiCurrency: false, currency: only, currencies: [only] };
-  }
+      if (
+        (indianFormatDetected || indianGeoDetected) &&
+        (departmentId === 'sales' || departmentId === 'inventory')
+      ) {
+        return { multiCurrency: false, currency: 'INR', currencies: ['INR'] };
+      }
 
-  if (
-    (indianFormatDetected || indianGeoDetected) &&
-    (departmentId === 'sales' || departmentId === 'inventory')
-  ) {
-    return { multiCurrency: false, currency: 'INR', currencies: ['INR'] };
-  }
+      return { multiCurrency: false, currency: null, currencies: [] };
+    },
+  };
+}
 
-  return { multiCurrency: false, currency: null, currencies: [] };
+export function inferCurrencyFromRecords(records, departmentId) {
+  const acc = createCurrencyInferenceAccumulator(departmentId);
+  for (const rec of records) {
+    acc.add(rec);
+  }
+  return acc.finalize();
 }
 
 function readNum(rec, fieldName) {
@@ -363,79 +453,95 @@ function readNum(rec, fieldName) {
   return typeof parsed === 'number' && Number.isFinite(parsed) ? parsed : null;
 }
 
+export function createInventoryValuationAccumulator() {
+  let comparableCount = 0;
+  let rateEqualsQtyTimesListPriceCount = 0;
+  let listPriceEqualsQtyTimesRateCount = 0;
+  let totalCount = 0;
+
+  return {
+    add(rec) {
+      totalCount += 1;
+      const qty =
+        typeof rec.canonical?.quantity === 'number' && Number.isFinite(rec.canonical.quantity)
+          ? rec.canonical.quantity
+          : readNum(rec, 'Quantity');
+      const listPrice =
+        typeof rec.canonical?.amount === 'number' && Number.isFinite(rec.canonical.amount)
+          ? rec.canonical.amount
+          : readNum(rec, 'List Price');
+      const rate =
+        typeof rec.canonical?.secondaryMetric === 'number' &&
+        Number.isFinite(rec.canonical.secondaryMetric)
+          ? rec.canonical.secondaryMetric
+          : readNum(rec, 'Rate');
+
+      if (
+        qty !== null &&
+        qty > 0 &&
+        listPrice !== null &&
+        listPrice > 0 &&
+        rate !== null &&
+        rate > 0
+      ) {
+        comparableCount += 1;
+        if (Math.abs(rate - qty * listPrice) / Math.max(rate, 1) <= 0.02) {
+          rateEqualsQtyTimesListPriceCount += 1;
+        }
+        if (Math.abs(listPrice - qty * rate) / Math.max(listPrice, 1) <= 0.02) {
+          listPriceEqualsQtyTimesRateCount += 1;
+        }
+      }
+    },
+    hasRecords() {
+      return totalCount > 0;
+    },
+    finalize() {
+      if (comparableCount > 0) {
+        if (rateEqualsQtyTimesListPriceCount / comparableCount >= 0.9) {
+          return {
+            confirmed: true,
+            formula: 'rate_line_total',
+            comparableCount,
+            matchedCount: rateEqualsQtyTimesListPriceCount,
+            description:
+              'Rate is the line-item stock value (verified equal to Quantity × List Price).',
+          };
+        }
+        if (listPriceEqualsQtyTimesRateCount / comparableCount >= 0.9) {
+          return {
+            confirmed: true,
+            formula: 'list_price_line_total',
+            comparableCount,
+            matchedCount: listPriceEqualsQtyTimesRateCount,
+            description:
+              'List Price is the line-item stock value (verified equal to Quantity × Rate).',
+          };
+        }
+      }
+
+      return {
+        confirmed: false,
+        formula: 'unconfirmed',
+        comparableCount,
+        matchedCount: 0,
+        description:
+          'Inventory valuation cannot yet be confirmed because the uploaded data does not establish whether Rate and List Price represent per-unit prices or line-item totals.',
+      };
+    },
+  };
+}
+
 /**
  * Dynamically verify whether Inventory stock value resides in Rate (= Quantity * List Price)
  * or List Price (= Quantity * Rate), preventing unit-price summation or double multiplication.
  */
 export function verifyInventoryValuationBasis(records) {
-  let comparableCount = 0;
-  let rateEqualsQtyTimesListPriceCount = 0;
-  let listPriceEqualsQtyTimesRateCount = 0;
-
+  const acc = createInventoryValuationAccumulator();
   for (const rec of records) {
-    const qty =
-      typeof rec.canonical?.quantity === 'number' && Number.isFinite(rec.canonical.quantity)
-        ? rec.canonical.quantity
-        : readNum(rec, 'Quantity');
-    const listPrice =
-      typeof rec.canonical?.amount === 'number' && Number.isFinite(rec.canonical.amount)
-        ? rec.canonical.amount
-        : readNum(rec, 'List Price');
-    const rate =
-      typeof rec.canonical?.secondaryMetric === 'number' &&
-      Number.isFinite(rec.canonical.secondaryMetric)
-        ? rec.canonical.secondaryMetric
-        : readNum(rec, 'Rate');
-
-    if (
-      qty !== null &&
-      qty > 0 &&
-      listPrice !== null &&
-      listPrice > 0 &&
-      rate !== null &&
-      rate > 0
-    ) {
-      comparableCount += 1;
-      if (Math.abs(rate - qty * listPrice) / Math.max(rate, 1) <= 0.02) {
-        rateEqualsQtyTimesListPriceCount += 1;
-      }
-      if (Math.abs(listPrice - qty * rate) / Math.max(listPrice, 1) <= 0.02) {
-        listPriceEqualsQtyTimesRateCount += 1;
-      }
-    }
+    acc.add(rec);
   }
-
-  if (comparableCount > 0) {
-    if (rateEqualsQtyTimesListPriceCount / comparableCount >= 0.9) {
-      return {
-        confirmed: true,
-        formula: 'rate_line_total',
-        comparableCount,
-        matchedCount: rateEqualsQtyTimesListPriceCount,
-        description:
-          'Rate is the line-item stock value (verified equal to Quantity × List Price).',
-      };
-    }
-    if (listPriceEqualsQtyTimesRateCount / comparableCount >= 0.9) {
-      return {
-        confirmed: true,
-        formula: 'list_price_line_total',
-        comparableCount,
-        matchedCount: listPriceEqualsQtyTimesRateCount,
-        description:
-          'List Price is the line-item stock value (verified equal to Quantity × Rate).',
-      };
-    }
-  }
-
-  return {
-    confirmed: false,
-    formula: 'unconfirmed',
-    comparableCount,
-    matchedCount: 0,
-    description:
-      'Inventory valuation cannot yet be confirmed because the uploaded data does not establish whether Rate and List Price represent per-unit prices or line-item totals.',
-  };
+  return acc.finalize();
 }
 
 export function getVerifiedInventoryRecordValue(rec, basis) {
@@ -469,16 +575,30 @@ export function getVerifiedInventoryRecordValue(rec, basis) {
   return null;
 }
 
-export function buildDepartmentAnalytics(records, department) {
+const UNSPECIFIED_CURRENCY_KEY = '__UNSPECIFIED__';
+
+function resolveCurrencyTotalsMap(rawMap, fallbackCurrency) {
+  const resolved = new Map();
+  for (const [cur, val] of rawMap.entries()) {
+    const key = cur === UNSPECIFIED_CURRENCY_KEY ? fallbackCurrency : cur;
+    resolved.set(key, (resolved.get(key) || 0) + val);
+  }
+  return resolved;
+}
+
+/**
+ * Incremental streaming accumulator for department dashboard analytics.
+ * Computes exact KPIs, charts, currency totals, and columns in O(1) document retention.
+ */
+export function createDepartmentAnalyticsAccumulator(department, { invBasis = null } = {}) {
   const mapping = department?.csvMapping || {};
   const deptId = department?.id || '';
   const isInventory = deptId === 'inventory';
   const isImports = deptId === 'import-procurement';
-  const totalRecords = records.length;
 
-  const invBasis = isInventory ? verifyInventoryValuationBasis(records) : null;
-  const currencyInfo = inferCurrencyFromRecords(records, deptId);
+  const currencyAcc = createCurrencyInferenceAccumulator(deptId);
 
+  let totalRecords = 0;
   let quantitySum = 0;
   let quantityCount = 0;
   let amountSum = 0;
@@ -500,236 +620,278 @@ export function buildDepartmentAnalytics(records, department) {
   const timelineBuckets = new Map();
   const headerSet = new Set();
 
-  for (const rec of records) {
-    const dataObj = rec.data || {};
-    for (const key of Object.keys(dataObj)) {
-      headerSet.add(key);
-    }
+  return {
+    add(rawRec) {
+      const rec = normalizeProjectedRecord(rawRec);
+      totalRecords += 1;
 
-    const isCanceled = isImports && isImportRowCanceled(rec);
-    if (isImports) {
-      if (isCanceled) canceledRecordsCount += 1;
-      else activeRecordsCount += 1;
-    }
-
-    const c = rec.canonical || {};
-    const hasQty = typeof c.quantity === 'number' && Number.isFinite(c.quantity);
-    const verifiedInvVal = isInventory ? getVerifiedInventoryRecordValue(rec, invBasis) : null;
-    const effectiveAmt = isInventory
-      ? verifiedInvVal
-      : typeof c.amount === 'number' && Number.isFinite(c.amount)
-        ? c.amount
-        : null;
-    const hasAmt = typeof effectiveAmt === 'number' && Number.isFinite(effectiveAmt);
-    const hasSec =
-      typeof c.secondaryMetric === 'number' && Number.isFinite(c.secondaryMetric);
-
-    if (hasQty && !isCanceled) {
-      quantitySum += c.quantity;
-      quantityCount += 1;
-    }
-    if (hasAmt) {
-      const cur = detectCurrencyFromRecord(rec) || currencyInfo.currency || 'Unspecified';
-      allCurrencyTotals.set(cur, (allCurrencyTotals.get(cur) || 0) + effectiveAmt);
-      if (!isCanceled) {
-        amountSum += effectiveAmt;
-        amountCount += 1;
-        activeCurrencyTotals.set(cur, (activeCurrencyTotals.get(cur) || 0) + effectiveAmt);
+      if (Array.isArray(rec.dataKeys)) {
+        for (const key of rec.dataKeys) {
+          headerSet.add(key);
+        }
+      } else {
+        const dataObj = rec.data || {};
+        for (const key of Object.keys(dataObj)) {
+          headerSet.add(key);
+        }
       }
-    }
-    if (hasSec && !isCanceled) {
-      secondarySum += c.secondaryMetric;
-      secondaryCount += 1;
-    }
-    if (rec.recordDate) {
-      datedCount += 1;
-    }
 
-    const containerRef = extractContainerRef(rec, deptId);
-    if (containerRef) {
-      allContainerRefs.add(containerRef);
-      if (!isCanceled) activeContainerRefs.add(containerRef);
-    }
+      currencyAcc.add(rec);
 
-    const catKey = c.category || c.location || 'Uncategorized';
-    const existingCat = categoryTotals.get(catKey) || {
-      label: catKey,
-      count: 0,
-      containerRefs: new Set(),
-      amount: 0,
-    };
-    if (!isCanceled) {
-      existingCat.count += 1;
-      if (containerRef) existingCat.containerRefs.add(containerRef);
-      if (hasAmt && !currencyInfo.multiCurrency) existingCat.amount += effectiveAmt;
-    }
-    categoryTotals.set(catKey, existingCat);
+      const isCanceled = isImports && isImportRowCanceled(rec);
+      if (isImports) {
+        if (isCanceled) canceledRecordsCount += 1;
+        else activeRecordsCount += 1;
+      }
 
-    if (c.status) {
-      statusCounts.set(c.status, (statusCounts.get(c.status) || 0) + 1);
-    }
-    if (c.location) {
-      locationCounts.set(c.location, (locationCounts.get(c.location) || 0) + 1);
-    }
+      const c = rec.canonical || {};
+      const hasQty = typeof c.quantity === 'number' && Number.isFinite(c.quantity);
+      const verifiedInvVal = isInventory ? getVerifiedInventoryRecordValue(rec, invBasis) : null;
+      const effectiveAmt = isInventory
+        ? verifiedInvVal
+        : typeof c.amount === 'number' && Number.isFinite(c.amount)
+          ? c.amount
+          : null;
+      const hasAmt = typeof effectiveAmt === 'number' && Number.isFinite(effectiveAmt);
+      const hasSec =
+        typeof c.secondaryMetric === 'number' && Number.isFinite(c.secondaryMetric);
 
-    const dateSource = rec.recordDate || rec.createdAt;
-    if (dateSource) {
-      const isoDay = new Date(dateSource).toISOString().slice(0, 10);
-      const bucket = timelineBuckets.get(isoDay) || {
-        period: isoDay,
-        records: 0,
-        quantity: 0,
+      if (hasQty && !isCanceled) {
+        quantitySum += c.quantity;
+        quantityCount += 1;
+      }
+      if (hasAmt) {
+        const curKey = detectCurrencyFromRecord(rec) || UNSPECIFIED_CURRENCY_KEY;
+        allCurrencyTotals.set(curKey, (allCurrencyTotals.get(curKey) || 0) + effectiveAmt);
+        if (!isCanceled) {
+          amountSum += effectiveAmt;
+          amountCount += 1;
+          activeCurrencyTotals.set(curKey, (activeCurrencyTotals.get(curKey) || 0) + effectiveAmt);
+        }
+      }
+      if (hasSec && !isCanceled) {
+        secondarySum += c.secondaryMetric;
+        secondaryCount += 1;
+      }
+      if (rec.recordDate) {
+        datedCount += 1;
+      }
+
+      const containerRef = extractContainerRef(rec, deptId);
+      if (containerRef) {
+        allContainerRefs.add(containerRef);
+        if (!isCanceled) activeContainerRefs.add(containerRef);
+      }
+
+      const catKey = c.category || c.location || 'Uncategorized';
+      const existingCat = categoryTotals.get(catKey) || {
+        label: catKey,
+        count: 0,
+        containerRefs: new Set(),
         amount: 0,
       };
-      bucket.records += 1;
-      if (hasQty && !isCanceled) bucket.quantity += c.quantity;
-      if (hasAmt && !isCanceled && !currencyInfo.multiCurrency) bucket.amount += effectiveAmt;
-      timelineBuckets.set(isoDay, bucket);
-    }
-  }
+      if (!isCanceled) {
+        existingCat.count += 1;
+        if (containerRef) existingCat.containerRefs.add(containerRef);
+        if (hasAmt) existingCat.amount += effectiveAmt;
+      }
+      categoryTotals.set(catKey, existingCat);
 
-  const kpis = [
-    {
-      key: 'totalRecords',
-      label: isImports ? 'Active Records' : 'Total Records',
-      value: (isImports ? activeRecordsCount : totalRecords).toLocaleString(),
-      subtitle: isImports
-        ? `${totalRecords.toLocaleString()} total (${canceledRecordsCount.toLocaleString()} canceled)`
-        : `${datedCount} with mapped date`,
+      if (c.status) {
+        statusCounts.set(c.status, (statusCounts.get(c.status) || 0) + 1);
+      }
+      if (c.location) {
+        locationCounts.set(c.location, (locationCounts.get(c.location) || 0) + 1);
+      }
+
+      const dateSource = rec.recordDate || rec.createdAt;
+      if (dateSource) {
+        const isoDay = new Date(dateSource).toISOString().slice(0, 10);
+        const bucket = timelineBuckets.get(isoDay) || {
+          period: isoDay,
+          records: 0,
+          quantity: 0,
+          amount: 0,
+        };
+        bucket.records += 1;
+        if (hasQty && !isCanceled) bucket.quantity += c.quantity;
+        if (hasAmt && !isCanceled) bucket.amount += effectiveAmt;
+        timelineBuckets.set(isoDay, bucket);
+      }
     },
-  ];
-
-  const containerField = CONTAINER_FIELD_BY_DEPT[deptId];
-  if (containerField) {
-    kpis.push({
-      key: 'numberOfContainers',
-      label: isInventory ? 'Distinct Serials' : 'Number of Containers',
-      value: (isImports ? activeContainerRefs.size : allContainerRefs.size).toLocaleString(),
-      subtitle: isImports
-        ? `Active distinct ${containerField} (${allContainerRefs.size.toLocaleString()} total)`
-        : `Distinct ${containerField} (unconfirmed as containers)`,
-    });
-  }
-
-  if (isInventory) {
-    if (invBasis?.confirmed) {
-      const curLabel = currencyInfo.currency ? `${currencyInfo.currency} ` : '';
-      kpis.push({
-        key: 'totalAmount',
-        label: 'Verified Stock Value',
-        value: `${curLabel}${Number(amountSum.toFixed(2)).toLocaleString()}`,
-        subtitle: `Across ${amountCount.toLocaleString()} stock rows (Rate)`,
-      });
-    } else {
-      kpis.push({
-        key: 'totalAmount',
-        label: 'Stock Value',
-        value: 'Unconfirmed',
-        subtitle: 'Unit vs line-total basis unverified',
-      });
-    }
-  } else if (currencyInfo.multiCurrency && activeCurrencyTotals.size > 0) {
-    const formattedCurrencies = Array.from(activeCurrencyTotals.entries())
-      .filter(([, val]) => val !== 0)
-      .map(
-        ([cur, val]) =>
-          `${cur} ${Number(val.toFixed(2)).toLocaleString(cur === 'INR' ? 'en-IN' : 'en-US')}`,
+    getTotalCount() {
+      return totalRecords;
+    },
+    finalize() {
+      const currencyInfo = currencyAcc.finalize();
+      const fallbackCurrency = currencyInfo.currency || 'Unspecified';
+      const resolvedActiveCurrencyTotals = resolveCurrencyTotalsMap(
+        activeCurrencyTotals,
+        fallbackCurrency,
       );
-    kpis.push({
-      key: 'totalAmount',
-      label: mapping.amountColumn || 'Total Value / Amount',
-      value: formattedCurrencies.length > 0 ? formattedCurrencies.join(' · ') : '0',
-      subtitle: isImports
-        ? `Active by currency (${canceledRecordsCount} canceled excluded)`
-        : 'Separated by currency',
-    });
-  } else if (amountCount > 0) {
-    const curPrefix = currencyInfo.currency ? `${currencyInfo.currency} ` : '';
-    const loc = currencyInfo.currency === 'INR' ? 'en-IN' : 'en-US';
-    kpis.push({
-      key: 'totalAmount',
-      label: mapping.amountColumn || 'Total Value / Amount',
-      value: `${curPrefix}${Number(amountSum.toFixed(2)).toLocaleString(loc)}`,
-      subtitle: isImports
-        ? `Across ${activeRecordsCount.toLocaleString()} active records`
-        : `Across ${amountCount.toLocaleString()} records`,
-    });
-  }
+      const resolvedAllCurrencyTotals = resolveCurrencyTotalsMap(
+        allCurrencyTotals,
+        fallbackCurrency,
+      );
 
-  if (!isInventory && secondaryCount > 0) {
-    const avg = secondarySum / secondaryCount;
-    kpis.push({
-      key: 'secondaryMetric',
-      label: `Avg ${mapping.secondaryMetricLabel || mapping.secondaryMetricColumn || 'Metric'}`,
-      value: Number(avg.toFixed(2)).toLocaleString(),
-      subtitle: `Across ${secondaryCount} records`,
-    });
-  } else if (isInventory && quantityCount > 0) {
-    kpis.push({
-      key: 'totalQuantity',
-      label: 'Total Stock Quantity',
-      value: Number(quantitySum.toFixed(2)).toLocaleString(),
-      subtitle: `Across ${quantityCount} rows (mixed units)`,
-    });
-  }
+      const kpis = [
+        {
+          key: 'totalRecords',
+          label: isImports ? 'Active Records' : 'Total Records',
+          value: (isImports ? activeRecordsCount : totalRecords).toLocaleString(),
+          subtitle: isImports
+            ? `${totalRecords.toLocaleString()} total (${canceledRecordsCount.toLocaleString()} canceled)`
+            : `${datedCount} with mapped date`,
+        },
+      ];
 
-  if (statusCounts.size > 0 && kpis.length < 4) {
-    kpis.push({
-      key: 'distinctStatuses',
-      label: 'Distinct Statuses',
-      value: String(statusCounts.size),
-      subtitle: mapping.statusColumn || 'Status field',
-    });
-  }
+      const containerField = CONTAINER_FIELD_BY_DEPT[deptId];
+      if (containerField) {
+        kpis.push({
+          key: 'numberOfContainers',
+          label: isInventory ? 'Distinct Serials' : 'Number of Containers',
+          value: (isImports ? activeContainerRefs.size : allContainerRefs.size).toLocaleString(),
+          subtitle: isImports
+            ? `Active distinct ${containerField} (${allContainerRefs.size.toLocaleString()} total)`
+            : `Distinct ${containerField} (unconfirmed as containers)`,
+        });
+      }
 
-  if (locationCounts.size > 0 && kpis.length < 4) {
-    kpis.push({
-      key: 'distinctLocations',
-      label: 'Locations / Hubs',
-      value: String(locationCounts.size),
-      subtitle: mapping.locationColumn || 'Location field',
-    });
-  }
+      if (isInventory) {
+        if (invBasis?.confirmed) {
+          const curLabel = currencyInfo.currency ? `${currencyInfo.currency} ` : '';
+          kpis.push({
+            key: 'totalAmount',
+            label: 'Verified Stock Value',
+            value: `${curLabel}${Number(amountSum.toFixed(2)).toLocaleString()}`,
+            subtitle: `Across ${amountCount.toLocaleString()} stock rows (Rate)`,
+          });
+        } else {
+          kpis.push({
+            key: 'totalAmount',
+            label: 'Stock Value',
+            value: 'Unconfirmed',
+            subtitle: 'Unit vs line-total basis unverified',
+          });
+        }
+      } else if (currencyInfo.multiCurrency && resolvedActiveCurrencyTotals.size > 0) {
+        const formattedCurrencies = Array.from(resolvedActiveCurrencyTotals.entries())
+          .filter(([, val]) => val !== 0)
+          .map(
+            ([cur, val]) =>
+              `${cur} ${Number(val.toFixed(2)).toLocaleString(cur === 'INR' ? 'en-IN' : 'en-US')}`,
+          );
+        kpis.push({
+          key: 'totalAmount',
+          label: mapping.amountColumn || 'Total Value / Amount',
+          value: formattedCurrencies.length > 0 ? formattedCurrencies.join(' · ') : '0',
+          subtitle: isImports
+            ? `Active by currency (${canceledRecordsCount} canceled excluded)`
+            : 'Separated by currency',
+        });
+      } else if (amountCount > 0) {
+        const curPrefix = currencyInfo.currency ? `${currencyInfo.currency} ` : '';
+        const loc = currencyInfo.currency === 'INR' ? 'en-IN' : 'en-US';
+        kpis.push({
+          key: 'totalAmount',
+          label: mapping.amountColumn || 'Total Value / Amount',
+          value: `${curPrefix}${Number(amountSum.toFixed(2)).toLocaleString(loc)}`,
+          subtitle: isImports
+            ? `Across ${activeRecordsCount.toLocaleString()} active records`
+            : `Across ${amountCount.toLocaleString()} records`,
+        });
+      }
 
-  const categoryChartData = Array.from(categoryTotals.values())
-    .map(({ containerRefs, ...rest }) => ({
-      ...rest,
-      amount: Number(rest.amount.toFixed(2)),
-      containers: containerRefs.size,
-    }))
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 10);
+      if (!isInventory && secondaryCount > 0) {
+        const avg = secondarySum / secondaryCount;
+        kpis.push({
+          key: 'secondaryMetric',
+          label: `Avg ${mapping.secondaryMetricLabel || mapping.secondaryMetricColumn || 'Metric'}`,
+          value: Number(avg.toFixed(2)).toLocaleString(),
+          subtitle: `Across ${secondaryCount} records`,
+        });
+      } else if (isInventory && quantityCount > 0) {
+        kpis.push({
+          key: 'totalQuantity',
+          label: 'Total Stock Quantity',
+          value: Number(quantitySum.toFixed(2)).toLocaleString(),
+          subtitle: `Across ${quantityCount} rows (mixed units)`,
+        });
+      }
 
-  const timelineChartData = Array.from(timelineBuckets.values()).sort((a, b) =>
-    a.period.localeCompare(b.period),
-  );
+      if (statusCounts.size > 0 && kpis.length < 4) {
+        kpis.push({
+          key: 'distinctStatuses',
+          label: 'Distinct Statuses',
+          value: String(statusCounts.size),
+          subtitle: mapping.statusColumn || 'Status field',
+        });
+      }
 
-  const statusChartData = Array.from(statusCounts.entries()).map(
-    ([name, value]) => ({ name, value }),
-  );
+      if (locationCounts.size > 0 && kpis.length < 4) {
+        kpis.push({
+          key: 'distinctLocations',
+          label: 'Locations / Hubs',
+          value: String(locationCounts.size),
+          subtitle: mapping.locationColumn || 'Location field',
+        });
+      }
 
-  const totalsByCurrency = Array.from(activeCurrencyTotals.entries()).map(([currency, val]) => ({
-    currency,
-    activeAmount: Number(val.toFixed(2)),
-    totalAmountIncludingCanceled: Number((allCurrencyTotals.get(currency) || 0).toFixed(2)),
-  }));
+      const categoryChartData = Array.from(categoryTotals.values())
+        .map(({ containerRefs, ...rest }) => ({
+          ...rest,
+          amount: currencyInfo.multiCurrency ? 0 : Number(rest.amount.toFixed(2)),
+          containers: containerRefs.size,
+        }))
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 10);
 
-  return {
-    kpis,
-    totalsByCurrency,
-    multiCurrency: currencyInfo.multiCurrency,
-    ...(isInventory ? { valuation: invBasis } : {}),
-    ...(isImports ? { activeRecordsCount, canceledRecordsCount } : {}),
-    charts: {
-      byCategory: categoryChartData,
-      timeline: timelineChartData,
-      byStatus: statusChartData,
-      hasContainers: Boolean(containerField),
-      hasAmount:
-        !currencyInfo.multiCurrency &&
-        amountCount > 0 &&
-        (!isInventory || Boolean(invBasis?.confirmed)),
+      const timelineChartData = Array.from(timelineBuckets.values())
+        .map((bucket) => (currencyInfo.multiCurrency ? { ...bucket, amount: 0 } : bucket))
+        .sort((a, b) => a.period.localeCompare(b.period));
+
+      const statusChartData = Array.from(statusCounts.entries()).map(
+        ([name, value]) => ({ name, value }),
+      );
+
+      const totalsByCurrency = Array.from(resolvedActiveCurrencyTotals.entries()).map(
+        ([currency, val]) => ({
+          currency,
+          activeAmount: Number(val.toFixed(2)),
+          totalAmountIncludingCanceled: Number(
+            (resolvedAllCurrencyTotals.get(currency) || 0).toFixed(2),
+          ),
+        }),
+      );
+
+      return {
+        kpis,
+        totalsByCurrency,
+        multiCurrency: currencyInfo.multiCurrency,
+        ...(isInventory ? { valuation: invBasis } : {}),
+        ...(isImports ? { activeRecordsCount, canceledRecordsCount } : {}),
+        charts: {
+          byCategory: categoryChartData,
+          timeline: timelineChartData,
+          byStatus: statusChartData,
+          hasContainers: Boolean(containerField),
+          hasAmount:
+            !currencyInfo.multiCurrency &&
+            amountCount > 0 &&
+            (!isInventory || Boolean(invBasis?.confirmed)),
+        },
+        columns: Array.from(headerSet),
+      };
     },
-    columns: Array.from(headerSet),
   };
+}
+
+export function buildDepartmentAnalytics(records, department) {
+  const deptId = department?.id || '';
+  const invBasis = deptId === 'inventory' ? verifyInventoryValuationBasis(records) : null;
+  const acc = createDepartmentAnalyticsAccumulator(department, { invBasis });
+  for (const rec of records) {
+    acc.add(rec);
+  }
+  return acc.finalize();
 }
