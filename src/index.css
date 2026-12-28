@@ -1,27 +1,61 @@
 @import "tailwindcss";
 
 @theme {
-  --color-navy-950: #09192c;
-  --color-navy-900: #0f2744;
-  --color-navy-800: #16355c;
-  --color-navy-700: #1e4578;
-  --color-navy-100: #e6edf5;
-  --color-navy-50: #f3f6fa;
+  --color-burgundy-950: #3a1119;
+  --color-burgundy-900: #541D27;
+  --color-burgundy-800: #6f202d;
+  --color-burgundy-700: #8F2635;
+  --color-burgundy-100: #f4e2e5;
+  --color-burgundy-50: #fcf4f5;
 
-  --color-orchard-700: #166534;
-  --color-orchard-600: #15803d;
-  --color-orchard-500: #16a34a;
-  --color-orchard-100: #dcfce7;
-  --color-orchard-50: #f0fdf4;
+  --color-navy-950: #3a1119;
+  --color-navy-900: #541D27;
+  --color-navy-800: #6f202d;
+  --color-navy-700: #8F2635;
+  --color-navy-100: #f4e2e5;
+  --color-navy-50: #fcf4f5;
+
+  --color-gold-600: #c79526;
+  --color-gold-500: #d9a734;
+  --color-gold-400: #E9B949;
+  --color-gold-300: #F7D982;
+  --color-gold-100: #faefc9;
+  --color-gold-50: #fff9eb;
+
+  --color-cream-100: #f7eed8;
+  --color-cream-50: #FFF9ED;
+
+  --color-muted: #75645F;
+
+  --color-orchard-700: #2e6b4e;
+  --color-orchard-600: #3a7f5d;
+  --color-orchard-500: #4c9571;
+  --color-orchard-100: #e2f2e9;
+  --color-orchard-50: #f3faf6;
+}
+
+:root {
+  --ig-surface-bg: #FFF9ED;
+  --ig-card-border: rgba(117, 100, 95, 0.16);
+  --ig-card-shadow: 0 2px 6px rgba(84, 29, 39, 0.04), 0 10px 24px -12px rgba(84, 29, 39, 0.09);
+  --ig-card-shadow-hover: 0 8px 18px rgba(84, 29, 39, 0.07), 0 18px 32px -14px rgba(143, 38, 53, 0.14);
 }
 
 @layer base {
   html,
   body {
     overflow-x: hidden;
-    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    background-color: #f8fafc;
-    color: #0f172a;
+    overflow-x: clip;
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background-color: var(--ig-surface-bg);
+    color: #541D27;
+  }
+
+  h1,
+  h2,
+  h3,
+  .ig-heading {
+    font-family: 'Outfit', 'Plus Jakarta Sans', system-ui, sans-serif;
   }
 
   button,
@@ -29,5 +63,88 @@
   select,
   input {
     -webkit-tap-highlight-color: transparent;
+  }
+}
+
+@layer utilities {
+  .ig-card {
+    background-color: #FFFFFF;
+    border: 1px solid rgba(217, 198, 165, 0.55);
+    box-shadow: var(--ig-card-shadow);
+    transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease, border-color 200ms ease;
+  }
+
+  .ig-card-interactive:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--ig-card-shadow-hover);
+    border-color: rgba(233, 185, 73, 0.7);
+  }
+
+  .ig-bento-card {
+    background-color: #FFFFFF;
+    border: 1px solid rgba(217, 198, 165, 0.6);
+    border-radius: 24px;
+    box-shadow: var(--ig-card-shadow);
+    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease, border-color 220ms ease;
+  }
+
+  .ig-bento-card:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--ig-card-shadow-hover);
+    border-color: rgba(233, 185, 73, 0.75);
+  }
+
+  .ig-btn-primary {
+    background-color: #541D27;
+    background-image: linear-gradient(135deg, #541D27 0%, #742231 100%);
+    color: #FFFFFF;
+    box-shadow: 0 6px 16px -4px rgba(84, 29, 39, 0.36);
+    transition: transform 150ms ease, box-shadow 150ms ease, background-color 150ms ease, filter 150ms ease;
+  }
+
+  .ig-btn-primary:hover:not(:disabled) {
+    background-image: linear-gradient(135deg, #6b222f 0%, #8F2635 100%);
+    transform: translateY(-1px);
+    box-shadow: 0 10px 22px -6px rgba(84, 29, 39, 0.45);
+  }
+
+  .ig-btn-gold {
+    background-color: #E9B949;
+    background-image: linear-gradient(135deg, #F7D982 0%, #E9B949 100%);
+    color: #541D27;
+    box-shadow: 0 6px 16px -4px rgba(233, 185, 73, 0.4);
+    transition: transform 150ms ease, box-shadow 150ms ease, filter 150ms ease;
+  }
+
+  .ig-btn-gold:hover:not(:disabled) {
+    filter: brightness(1.03);
+    transform: translateY(-1px);
+    box-shadow: 0 10px 22px -5px rgba(233, 185, 73, 0.5);
+  }
+
+  .ig-hero-gold {
+    background:
+      radial-gradient(circle at 90% 15%, rgba(255, 249, 237, 0.45), transparent 32%),
+      linear-gradient(122deg, #F7D982 0%, #E9B949 100%);
+    box-shadow: 0 18px 40px -20px rgba(143, 38, 53, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  }
+
+  .ig-fade-up {
+    animation: igFadeUp 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .ig-sidebar-scroll {
+    scrollbar-width: thin;
+  }
+}
+
+@keyframes igFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }

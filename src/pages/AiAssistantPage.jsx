@@ -31,7 +31,7 @@ function renderInlineFormatting(text) {
   return parts.map((part, idx) => {
     if (part.startsWith('**') && part.endsWith('**')) {
       return (
-        <strong key={idx} className="font-semibold text-navy-900">
+        <strong key={idx} className="font-bold text-[#541D27]">
           {part.slice(2, -2)}
         </strong>
       );
@@ -40,7 +40,7 @@ function renderInlineFormatting(text) {
       return (
         <code
           key={idx}
-          className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[11px] text-navy-900"
+          className="rounded bg-[#fff4d4] px-1.5 py-0.5 font-mono text-[11px] text-[#541D27]"
         >
           {part.slice(1, -1)}
         </code>
@@ -129,7 +129,7 @@ function FormattedMessage({ content }) {
       {blocks.map((block, idx) => {
         if (block.type === 'heading') {
           return (
-            <p key={idx} className="font-semibold text-navy-900">
+            <p key={idx} className="ig-heading font-bold text-[#541D27]">
               {renderInlineFormatting(block.text)}
             </p>
           );
@@ -156,26 +156,26 @@ function FormattedMessage({ content }) {
           return (
             <div
               key={idx}
-              className="w-full overflow-x-auto rounded-lg border border-slate-200"
+              className="w-full overflow-x-auto rounded-xl border border-[#E9B949]/40"
             >
               <table className="w-full border-collapse text-left text-xs">
                 <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50">
+                  <tr className="border-b border-[#E9B949]/35 bg-[#FFF9ED]">
                     {block.headers.map((h, hIdx) => (
                       <th
                         key={hIdx}
-                        className="px-3 py-2 font-semibold text-slate-600"
+                        className="px-3 py-2 font-bold text-[#541D27]"
                       >
                         {h}
                       </th>
                     ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 bg-white">
+                <tbody className="divide-y divide-[#f2e8d4] bg-white">
                   {block.rows.map((row, rIdx) => (
                     <tr key={rIdx}>
                       {row.map((cell, cIdx) => (
-                        <td key={cIdx} className="px-3 py-2 text-slate-700">
+                        <td key={cIdx} className="px-3 py-2 text-[#541D27]/90">
                           {renderInlineFormatting(cell)}
                         </td>
                       ))}
@@ -273,8 +273,9 @@ export default function AiAssistantPage() {
   };
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="ig-fade-up flex flex-col gap-5">
       <SectionHeader
+        eyebrow="Shahbaz • Intelligent Trade Copilot"
         title="AI Assistant"
         description="Ask business questions backed by live data across your permitted departments."
         actions={
@@ -282,18 +283,18 @@ export default function AiAssistantPage() {
             type="button"
             onClick={handleClearConversation}
             disabled={sending || messages.length <= 1}
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-navy-900 shadow-xs hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[#E9B949]/55 bg-white px-3.5 py-2 text-xs font-bold text-[#541D27] shadow-2xs hover:bg-[#FFF9ED] disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <RotateCcw className="h-3.5 w-3.5" />
+            <RotateCcw className="h-3.5 w-3.5 text-[#8F2635]" />
             Clear Conversation
           </button>
         }
       />
 
       {/* Suggested Questions */}
-      <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-        <div className="mb-2.5 flex items-center gap-2 text-xs font-semibold text-navy-900">
-          <Sparkles className="h-4 w-4 text-orchard-700" />
+      <section className="ig-card rounded-2xl p-4 sm:p-5">
+        <div className="mb-2.5 flex items-center gap-2 text-xs font-extrabold text-[#541D27]">
+          <Sparkles className="h-4 w-4 text-[#E9B949]" />
           <span>Suggested Questions</span>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -303,7 +304,7 @@ export default function AiAssistantPage() {
               type="button"
               disabled={sending}
               onClick={() => sendQuestion(q)}
-              className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-left text-xs font-medium text-navy-900 transition-colors hover:border-navy-700/30 hover:bg-navy-50 disabled:opacity-50"
+              className="rounded-full border border-[#E9B949]/45 bg-[#FFF9ED] px-3.5 py-1.5 text-left text-xs font-semibold text-[#541D27] transition-all hover:border-[#E9B949] hover:bg-[#fff2ce] disabled:opacity-50"
             >
               {q}
             </button>
@@ -312,8 +313,8 @@ export default function AiAssistantPage() {
       </section>
 
       {/* Chat Container */}
-      <section className="flex min-h-[420px] max-h-[65vh] flex-col rounded-xl border border-slate-200 bg-white shadow-xs">
-        <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
+      <section className="ig-card flex min-h-[420px] max-h-[65vh] flex-col overflow-hidden rounded-3xl">
+        <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-6">
           {messages.map((msg) => {
             const isUser = msg.role === 'user';
             return (
@@ -324,10 +325,10 @@ export default function AiAssistantPage() {
                 }`}
               >
                 <div
-                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${
                     isUser
-                      ? 'border-navy-900 bg-navy-900 text-white'
-                      : 'border-orchard-700/20 bg-orchard-50 text-orchard-700'
+                      ? 'border-[#541D27] bg-[#541D27] text-[#F7D982]'
+                      : 'border-[#E9B949]/60 bg-gradient-to-br from-[#F7D982] to-[#E9B949] text-[#541D27] shadow-xs'
                   }`}
                 >
                   {isUser ? (
@@ -338,10 +339,10 @@ export default function AiAssistantPage() {
                 </div>
 
                 <div
-                  className={`max-w-[85%] rounded-xl px-4 py-3 sm:max-w-[78%] ${
+                  className={`max-w-[85%] rounded-2xl px-4 py-3 sm:max-w-[78%] ${
                     isUser
-                      ? 'bg-navy-900 text-white'
-                      : 'border border-slate-200 bg-slate-50/70 text-slate-800'
+                      ? 'bg-[#541D27] text-[#FFF9ED] shadow-sm'
+                      : 'border border-[#E9B949]/35 bg-[#FFF9ED]/75 text-[#541D27]'
                   }`}
                 >
                   {isUser ? (
@@ -352,14 +353,14 @@ export default function AiAssistantPage() {
                     <>
                       <FormattedMessage content={msg.content} />
                       {Array.isArray(msg.sources) && msg.sources.length > 0 && (
-                        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-slate-200/80 pt-2">
-                          <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-[#E9B949]/30 pt-2">
+                          <span className="text-[10px] font-bold uppercase tracking-wide text-[#8F2635]">
                             Sources:
                           </span>
                           {msg.sources.map((src, sIdx) => (
                             <span
                               key={`${src.documentId}-${sIdx}`}
-                              className="inline-flex items-center rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-navy-900"
+                              className="inline-flex items-center rounded-full border border-[#E9B949]/45 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#541D27]"
                             >
                               {src.documentName}
                               {src.sectionLabel
@@ -380,11 +381,11 @@ export default function AiAssistantPage() {
 
           {sending && (
             <div className="flex items-start gap-3">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-orchard-700/20 bg-orchard-50 text-orchard-700">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#E9B949]/60 bg-gradient-to-br from-[#F7D982] to-[#E9B949] text-[#541D27]">
                 <Bot className="h-4 w-4" />
               </div>
-              <div className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3 text-xs font-medium text-slate-600">
-                <Loader2 className="h-4 w-4 animate-spin text-navy-800" />
+              <div className="inline-flex items-center gap-2 rounded-2xl border border-[#E9B949]/35 bg-[#FFF9ED] px-4 py-3 text-xs font-semibold text-[#541D27]">
+                <Loader2 className="h-4 w-4 animate-spin text-[#8F2635]" />
                 <span>Analyzing live business data...</span>
               </div>
             </div>
@@ -394,7 +395,7 @@ export default function AiAssistantPage() {
         </div>
 
         {errorMsg && (
-          <div className="mx-4 mb-3 flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800 sm:mx-5">
+          <div className="mx-4 mb-3 flex items-center gap-2 rounded-xl border border-[#8F2635]/25 bg-[#fcf4f5] px-3.5 py-2.5 text-xs font-semibold text-[#8F2635] sm:mx-5">
             <AlertCircle className="h-4 w-4 shrink-0" />
             <span>{errorMsg}</span>
           </div>
@@ -402,7 +403,7 @@ export default function AiAssistantPage() {
 
         <form
           onSubmit={handleSubmit}
-          className="flex items-end gap-2.5 border-t border-slate-200 bg-slate-50/60 p-3 sm:p-4"
+          className="flex items-end gap-2.5 border-t border-[#E9B949]/30 bg-[#FFF9ED]/80 p-3 sm:p-4"
         >
           <textarea
             rows={2}
@@ -412,14 +413,14 @@ export default function AiAssistantPage() {
             disabled={sending}
             maxLength={1000}
             placeholder="Ask about sales totals, inventory stock, import containers, or any product... (Enter to send, Shift+Enter for new line)"
-            className="min-h-11 flex-1 resize-none rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-navy-800 focus:outline-none sm:text-sm"
+            className="min-h-11 flex-1 resize-none rounded-xl border border-[#E9B949]/45 bg-white px-3.5 py-2.5 text-xs text-[#541D27] placeholder:text-[#75645F]/75 focus:border-[#E9B949] focus:ring-2 focus:ring-[#F7D982]/50 focus:outline-none sm:text-sm"
           />
           <button
             type="submit"
             disabled={sending || !input.trim()}
-            className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg bg-navy-900 px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-navy-800 disabled:cursor-not-allowed disabled:opacity-55 sm:text-sm"
+            className="ig-btn-primary inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl px-5 py-2 text-xs font-extrabold disabled:cursor-not-allowed disabled:opacity-55 sm:text-sm"
           >
-            <Send className="h-4 w-4" />
+            <Send className="h-4 w-4 text-[#F7D982]" />
             <span>Send</span>
           </button>
         </form>

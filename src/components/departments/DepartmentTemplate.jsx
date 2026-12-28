@@ -4,7 +4,9 @@ import {
   BarChart3,
   CheckCircle2,
   Clock,
+  Filter,
   Plus,
+  RotateCcw,
   Trash2,
   Upload,
   X,
@@ -22,6 +24,16 @@ import StatusBadge from '../common/StatusBadge';
 import DataTable from '../table/DataTable';
 
 const KPI_ICONS = [Activity, CheckCircle2, BarChart3, Clock];
+const KPI_ACCENTS = ['burgundy', 'gold', 'berry', 'gold'];
+
+const DEPT_CHART_THEMES = {
+  sales: { primary: '#E9B949', secondary: '#8F2635', area: '#8F2635', areaSec: '#F7D982' },
+  inventory: { primary: '#8F2635', secondary: '#E9B949', area: '#E9B949', areaSec: '#F7D982' },
+  'import-procurement': { primary: '#E9B949', secondary: '#541D27', area: '#8F2635', areaSec: '#F7D982' },
+  logistics: { primary: '#8F2635', secondary: '#E9B949', area: '#541D27', areaSec: '#F7D982' },
+  finance: { primary: '#E9B949', secondary: '#8F2635', area: '#8F2635', areaSec: '#F7D982' },
+  'hr-workforce': { primary: '#541D27', secondary: '#E9B949', area: '#8F2635', areaSec: '#F7D982' },
+};
 
 export default function DepartmentTemplate({ departmentId }) {
   const { dateRange, setDateRange, departments, user } = useDashboard();
@@ -214,6 +226,8 @@ export default function DepartmentTemplate({ departmentId }) {
     }
   };
 
+  const deptColors = DEPT_CHART_THEMES[departmentId] || DEPT_CHART_THEMES.sales;
+
   const categoryChartConfig = useMemo(() => {
     const items = analytics?.charts?.byCategory || [];
     if (items.length === 0) return null;
@@ -221,19 +235,20 @@ export default function DepartmentTemplate({ departmentId }) {
     const useContainers = analytics?.charts?.hasContainers;
 
     const series = [];
-    if (useContainers) series.push({ key: 'containers', name: 'Containers', color: '#0f2744' });
-    if (useAmount) series.push({ key: 'amount', name: mapping.amountColumn || 'Amount', color: '#15803d' });
+    if (useContainers) series.push({ key: 'containers', name: 'Containers', color: deptColors.primary });
+    if (useAmount) series.push({ key: 'amount', name: mapping.amountColumn || 'Amount', color: deptColors.secondary });
     if (series.length === 0) {
-      series.push({ key: 'count', name: 'Record Count', color: '#0f2744' });
+      series.push({ key: 'count', name: 'Record Count', color: deptColors.primary });
     }
 
     return {
       type: series.length > 1 ? 'groupedBar' : 'bar',
       xKey: 'label',
+      multiColor: series.length === 1,
       series,
       data: items,
     };
-  }, [analytics, mapping]);
+  }, [analytics, mapping, deptColors]);
 
   const timelineChartConfig = useMemo(() => {
     const items = analytics?.charts?.timeline || [];
@@ -241,10 +256,17 @@ export default function DepartmentTemplate({ departmentId }) {
     return {
       type: 'area',
       xKey: 'period',
-      series: [{ key: 'records', name: 'Records', color: '#0f2744' }],
+      series: [
+        {
+          key: 'records',
+          name: 'Records',
+          color: deptColors.area,
+          secondaryColor: deptColors.areaSec,
+        },
+      ],
       data: items,
     };
-  }, [analytics]);
+  }, [analytics, deptColors]);
 
   const statusChartConfig = useMemo(() => {
     const items = analytics?.charts?.byStatus || [];
@@ -257,9 +279,14 @@ export default function DepartmentTemplate({ departmentId }) {
     };
   }, [analytics]);
 
+  const hasCustomFilters = Boolean(
+    customStartDate || customEndDate || categoryFilter !== 'all' || locationFilter !== 'all',
+  );
+
   return (
-    <div className="flex flex-col gap-6">
+    <div className="ig-fade-up flex flex-col gap-6">
       <SectionHeader
+        eyebrow={department?.code ? `${department.code} • Live Department Analytics` : 'Department Analytics'}
         title={department?.name || departmentId}
         description={department?.description || ''}
         dateRange={dateRange}
@@ -273,17 +300,17 @@ export default function DepartmentTemplate({ departmentId }) {
             <div className="flex flex-wrap items-center gap-2">
               <Link
                 to="/data-upload"
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-navy-900 shadow-xs hover:bg-slate-50"
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[#E9B949]/55 bg-white px-3.5 py-2 text-xs font-bold text-[#541D27] shadow-2xs transition-colors hover:bg-[#FFF9ED]"
               >
-                <Upload className="h-3.5 w-3.5" />
+                <Upload className="h-3.5 w-3.5 text-[#8F2635]" />
                 Upload CSV
               </Link>
               <button
                 type="button"
                 onClick={openAddModal}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-navy-900 px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-navy-800"
+                className="ig-btn-primary inline-flex min-h-10 items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold"
               >
-                <Plus className="h-4 w-4" />
+                <Plus className="h-4 w-4 text-[#F7D982]" />
                 Add Record
               </button>
             </div>
@@ -292,9 +319,9 @@ export default function DepartmentTemplate({ departmentId }) {
       />
 
       {department && department.enabled === false && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E9B949]/60 bg-[#fef3d1] px-4 py-3 text-xs text-[#541D27] shadow-2xs">
           <div className="flex items-center gap-2">
-            <AlertCircle className="h-4 w-4 shrink-0" />
+            <AlertCircle className="h-4 w-4 shrink-0 text-[#8F2635]" />
             <span>
               This department is currently marked <strong>Disabled</strong> in Administration.
             </span>
@@ -302,7 +329,7 @@ export default function DepartmentTemplate({ departmentId }) {
           {user?.role === 'super_admin' && (
             <Link
               to="/administration"
-              className="rounded-lg border border-amber-400 bg-white px-3 py-1.5 font-semibold text-amber-900 hover:bg-amber-100"
+              className="rounded-xl border border-[#E9B949] bg-white px-3 py-1.5 font-bold text-[#541D27] hover:bg-[#FFF9ED]"
             >
               Manage in Administration
             </Link>
@@ -311,94 +338,103 @@ export default function DepartmentTemplate({ departmentId }) {
       )}
 
       {/* Custom Date & Attribute Filters */}
-      <section className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-        <div>
-          <label className="mb-1 block text-[11px] font-semibold text-slate-500 uppercase">
-            Start Date
-          </label>
-          <input
-            type="date"
-            value={customStartDate}
-            onChange={(e) => setCustomStartDate(e.target.value)}
-            className="min-h-9 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs text-slate-800 focus:border-navy-800 focus:bg-white focus:outline-none"
-          />
-        </div>
-        <div>
-          <label className="mb-1 block text-[11px] font-semibold text-slate-500 uppercase">
-            End Date
-          </label>
-          <input
-            type="date"
-            value={customEndDate}
-            onChange={(e) => setCustomEndDate(e.target.value)}
-            className="min-h-9 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs text-slate-800 focus:border-navy-800 focus:bg-white focus:outline-none"
-          />
-        </div>
-
-        {(dashboard?.filters?.categoryOptions || []).length > 0 && (
-          <div>
-            <label className="mb-1 block text-[11px] font-semibold text-slate-500 uppercase">
-              {mapping.categoryColumn || 'Category'}
-            </label>
-            <select
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="min-h-9 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs text-slate-800 focus:border-navy-800 focus:bg-white focus:outline-none"
-            >
-              <option value="all">All</option>
-              {dashboard.filters.categoryOptions.map((opt) => (
-                <option key={opt} value={opt}>
-                  {opt}
-                </option>
-              ))}
-            </select>
+      <section className="ig-card overflow-hidden rounded-2xl">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E9B949]/25 bg-[#FFF9ED] px-4 py-2.5">
+          <div className="flex items-center gap-2 text-xs font-extrabold text-[#541D27]">
+            <Filter className="h-3.5 w-3.5 text-[#8F2635]" />
+            <span>Department Filters</span>
           </div>
-        )}
-
-        {(dashboard?.filters?.locationOptions || []).length > 0 && (
-          <div>
-            <label className="mb-1 block text-[11px] font-semibold text-slate-500 uppercase">
-              {mapping.locationColumn || 'Location'}
-            </label>
-            <select
-              value={locationFilter}
-              onChange={(e) => setLocationFilter(e.target.value)}
-              className="min-h-9 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs text-slate-800 focus:border-navy-800 focus:bg-white focus:outline-none"
+          {hasCustomFilters && (
+            <button
+              type="button"
+              onClick={() => {
+                setCustomStartDate('');
+                setCustomEndDate('');
+                setCategoryFilter('all');
+                setLocationFilter('all');
+              }}
+              className="inline-flex items-center gap-1 rounded-full border border-[#E9B949]/60 bg-white px-2.5 py-0.5 text-[11px] font-bold text-[#541D27] hover:bg-[#fff4d4]"
             >
-              <option value="all">All</option>
-              {dashboard.filters.locationOptions.map((opt) => (
-                <option key={opt} value={opt}>
-                  {opt}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
+              <RotateCcw className="h-3 w-3 text-[#8F2635]" />
+              Reset Filters
+            </button>
+          )}
+        </div>
 
-        {(customStartDate || customEndDate || categoryFilter !== 'all' || locationFilter !== 'all') && (
-          <button
-            type="button"
-            onClick={() => {
-              setCustomStartDate('');
-              setCustomEndDate('');
-              setCategoryFilter('all');
-              setLocationFilter('all');
-            }}
-            className="min-h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-navy-900 hover:bg-slate-50"
-          >
-            Reset Filters
-          </button>
-        )}
+        <div className="flex flex-wrap items-end gap-3 p-4">
+          <div>
+            <label className="mb-1 block text-[11px] font-bold tracking-wider text-[#75645F] uppercase">
+              Start Date
+            </label>
+            <input
+              type="date"
+              value={customStartDate}
+              onChange={(e) => setCustomStartDate(e.target.value)}
+              className="min-h-9.5 rounded-xl border border-[#E9B949]/45 bg-white px-3 text-xs font-medium text-[#541D27] focus:border-[#E9B949] focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] font-bold tracking-wider text-[#75645F] uppercase">
+              End Date
+            </label>
+            <input
+              type="date"
+              value={customEndDate}
+              onChange={(e) => setCustomEndDate(e.target.value)}
+              className="min-h-9.5 rounded-xl border border-[#E9B949]/45 bg-white px-3 text-xs font-medium text-[#541D27] focus:border-[#E9B949] focus:outline-none"
+            />
+          </div>
+
+          {(dashboard?.filters?.categoryOptions || []).length > 0 && (
+            <div>
+              <label className="mb-1 block text-[11px] font-bold tracking-wider text-[#75645F] uppercase">
+                {mapping.categoryColumn || 'Category'}
+              </label>
+              <select
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                className="min-h-9.5 rounded-xl border border-[#E9B949]/45 bg-white px-3 text-xs font-semibold text-[#541D27] focus:border-[#E9B949] focus:outline-none"
+              >
+                <option value="all">All</option>
+                {dashboard.filters.categoryOptions.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {(dashboard?.filters?.locationOptions || []).length > 0 && (
+            <div>
+              <label className="mb-1 block text-[11px] font-bold tracking-wider text-[#75645F] uppercase">
+                {mapping.locationColumn || 'Location'}
+              </label>
+              <select
+                value={locationFilter}
+                onChange={(e) => setLocationFilter(e.target.value)}
+                className="min-h-9.5 rounded-xl border border-[#E9B949]/45 bg-white px-3 text-xs font-semibold text-[#541D27] focus:border-[#E9B949] focus:outline-none"
+              >
+                <option value="all">All</option>
+                {dashboard.filters.locationOptions.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
       </section>
 
       {errorMsg && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800">
+        <div className="rounded-2xl border border-[#8F2635]/25 bg-[#fcf4f5] px-4 py-3 text-xs font-semibold text-[#8F2635]">
           {errorMsg}
         </div>
       )}
 
       {loading ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-10 text-center text-xs text-slate-500">
+        <div className="ig-card rounded-2xl p-10 text-center text-xs font-medium text-[#75645F]">
           Loading records from MongoDB...
         </div>
       ) : records.length === 0 ? (
@@ -406,7 +442,7 @@ export default function DepartmentTemplate({ departmentId }) {
           title={`No records in ${department?.name || departmentId}`}
           description="No database records match your current selection. Upload a CSV file or add a record to populate KPIs, charts, and tables."
           onReset={
-            dateRange !== 'all' || customStartDate || customEndDate || categoryFilter !== 'all' || locationFilter !== 'all'
+            dateRange !== 'all' || hasCustomFilters
               ? () => {
                   setDateRange('all');
                   setCustomStartDate('');
@@ -420,7 +456,7 @@ export default function DepartmentTemplate({ departmentId }) {
         />
       ) : (
         <>
-          {/* KPIs */}
+          {/* KPIs with alternating soft berry red and golden accents */}
           <section
             aria-label={`${department?.name} KPIs`}
             className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
@@ -432,7 +468,8 @@ export default function DepartmentTemplate({ departmentId }) {
                 value={kpi.value}
                 subtitle={kpi.subtitle}
                 icon={KPI_ICONS[idx % KPI_ICONS.length]}
-                accent={idx % 2 === 0 ? 'navy' : 'green'}
+                accent={KPI_ACCENTS[idx % KPI_ACCENTS.length]}
+                variant={idx % 2 === 1 ? 'split' : 'default'}
               />
             ))}
           </section>
@@ -486,24 +523,24 @@ export default function DepartmentTemplate({ departmentId }) {
       {/* View Individual Record Modal */}
       {viewingRecord && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-navy-950/50 p-4 backdrop-blur-[1px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#3a1119]/55 p-4 backdrop-blur-[2px]"
           role="dialog"
           aria-modal="true"
         >
-          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl">
-            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[#E9B949]/45 bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#E9B949]/30 bg-gradient-to-r from-white to-[#FFF9ED] px-5 py-4">
               <div>
-                <h3 className="text-base font-semibold text-navy-900">
+                <h3 className="ig-heading text-base font-extrabold text-[#541D27]">
                   Record Details
                 </h3>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-[#75645F]">
                   Source: {viewingRecord.sourceType === 'csv' ? 'CSV Import' : 'Manual Entry'} • Created by {viewingRecord.createdByName}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setViewingRecord(null)}
-                className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                className="flex h-9 w-9 items-center justify-center rounded-xl text-[#75645F] hover:bg-white hover:text-[#541D27]"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -514,19 +551,19 @@ export default function DepartmentTemplate({ departmentId }) {
                 {Object.entries(viewingRecord.data || {}).map(([key, val]) => (
                   <div
                     key={key}
-                    className="rounded-lg border border-slate-200 bg-slate-50/70 p-3"
+                    className="rounded-xl border border-[#E9B949]/35 bg-[#FFF9ED] p-3"
                   >
-                    <p className="text-[11px] font-semibold text-slate-500 uppercase">
+                    <p className="text-[11px] font-bold text-[#8F2635] uppercase">
                       {key}
                     </p>
-                    <p className="mt-1 break-words text-sm font-medium text-navy-900">
+                    <p className="mt-1 break-words text-sm font-semibold text-[#541D27]">
                       {val === '' || val === null || val === undefined ? '—' : String(val)}
                     </p>
                   </div>
                 ))}
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-[11px] text-slate-500">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E9B949]/25 pt-3 text-[11px] text-[#75645F]">
                 <span>
                   Record Date:{' '}
                   {viewingRecord.recordDate
@@ -547,24 +584,24 @@ export default function DepartmentTemplate({ departmentId }) {
       {/* Add / Edit Record Modal */}
       {formModalMode && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-navy-950/50 p-4 backdrop-blur-[1px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#3a1119]/55 p-4 backdrop-blur-[2px]"
           role="dialog"
           aria-modal="true"
         >
-          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl">
-            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-[#E9B949]/45 bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#E9B949]/30 bg-gradient-to-r from-white to-[#FFF9ED] px-5 py-4">
               <div>
-                <h3 className="text-base font-semibold text-navy-900">
+                <h3 className="ig-heading text-base font-extrabold text-[#541D27]">
                   {formModalMode === 'add' ? 'Add Record' : 'Edit Record'}
                 </h3>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-[#75645F]">
                   All changes are saved to MongoDB and recorded in the audit log.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={closeFormModal}
-                className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                className="flex h-9 w-9 items-center justify-center rounded-xl text-[#75645F] hover:bg-white hover:text-[#541D27]"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -572,26 +609,26 @@ export default function DepartmentTemplate({ departmentId }) {
 
             <form onSubmit={handleSaveRecord} className="space-y-4 p-5">
               {formError && (
-                <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+                <p className="rounded-xl border border-[#8F2635]/25 bg-[#fcf4f5] px-3 py-2 text-xs font-semibold text-[#8F2635]">
                   {formError}
                 </p>
               )}
 
               <div>
-                <label className="mb-1 block text-xs font-semibold text-navy-900">
+                <label className="mb-1 block text-xs font-bold text-[#541D27]">
                   Record Date (Optional)
                 </label>
                 <input
                   type="date"
                   value={recordDateInput}
                   onChange={(e) => setRecordDateInput(e.target.value)}
-                  className="min-h-9 w-full rounded-lg border border-slate-300 px-3 text-xs text-slate-900 focus:border-navy-800 focus:outline-none"
+                  className="min-h-9.5 w-full rounded-xl border border-[#E9B949]/45 bg-[#FFF9ED]/50 px-3 text-xs text-[#541D27] focus:border-[#E9B949] focus:bg-white focus:outline-none"
                 />
               </div>
 
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-navy-900">
+                  <span className="text-xs font-bold text-[#541D27]">
                     Record Fields
                   </span>
                   <button
@@ -599,7 +636,7 @@ export default function DepartmentTemplate({ departmentId }) {
                     onClick={() =>
                       setRecordFields((prev) => [...prev, { key: '', value: '' }])
                     }
-                    className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-semibold text-navy-900 hover:bg-slate-50"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#E9B949]/55 bg-[#FFF9ED] px-2.5 py-1 text-[11px] font-bold text-[#541D27] hover:bg-[#F7D982]/40"
                   >
                     <Plus className="h-3 w-3" />
                     Add Field
@@ -619,7 +656,7 @@ export default function DepartmentTemplate({ departmentId }) {
                         )
                       }
                       placeholder="Column Name"
-                      className="col-span-5 min-h-9 rounded-lg border border-slate-300 px-2.5 text-xs font-medium text-navy-900 focus:border-navy-800 focus:outline-none"
+                      className="col-span-5 min-h-9 rounded-xl border border-[#E9B949]/45 bg-[#FFF9ED]/50 px-2.5 text-xs font-semibold text-[#541D27] focus:border-[#E9B949] focus:bg-white focus:outline-none"
                     />
                     <input
                       type="text"
@@ -632,7 +669,7 @@ export default function DepartmentTemplate({ departmentId }) {
                         )
                       }
                       placeholder="Value"
-                      className="col-span-6 min-h-9 rounded-lg border border-slate-300 px-2.5 text-xs text-slate-800 focus:border-navy-800 focus:outline-none"
+                      className="col-span-6 min-h-9 rounded-xl border border-[#E9B949]/45 bg-[#FFF9ED]/50 px-2.5 text-xs text-[#541D27] focus:border-[#E9B949] focus:bg-white focus:outline-none"
                     />
                     <button
                       type="button"
@@ -640,7 +677,7 @@ export default function DepartmentTemplate({ departmentId }) {
                         setRecordFields((prev) => prev.filter((_, i) => i !== idx))
                       }
                       aria-label="Remove field"
-                      className="col-span-1 flex h-9 items-center justify-center rounded-lg border border-slate-200 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                      className="col-span-1 flex h-9 items-center justify-center rounded-xl border border-[#d9c6a5] text-[#75645F] hover:bg-[#fcf4f5] hover:text-[#8F2635]"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -648,18 +685,18 @@ export default function DepartmentTemplate({ departmentId }) {
                 ))}
               </div>
 
-              <div className="flex justify-end gap-2.5 border-t border-slate-100 pt-4">
+              <div className="flex justify-end gap-2.5 border-t border-[#E9B949]/25 pt-4">
                 <button
                   type="button"
                   onClick={closeFormModal}
-                  className="min-h-10 rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  className="min-h-10 rounded-xl border border-[#d9c6a5] bg-white px-4 py-2 text-xs font-semibold text-[#541D27] hover:bg-[#FFF9ED]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={savingRecord}
-                  className="min-h-10 rounded-lg bg-navy-900 px-4 py-2 text-xs font-semibold text-white hover:bg-navy-800 disabled:opacity-60"
+                  className="ig-btn-primary min-h-10 rounded-xl px-5 py-2 text-xs font-bold disabled:opacity-60"
                 >
                   {savingRecord ? 'Saving...' : 'Save Record'}
                 </button>
@@ -672,18 +709,18 @@ export default function DepartmentTemplate({ departmentId }) {
       {/* Delete Confirmation Modal */}
       {deleteTarget && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-navy-950/50 p-4 backdrop-blur-[1px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#3a1119]/55 p-4 backdrop-blur-[2px]"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-5 shadow-xl">
+          <div className="w-full max-w-md rounded-2xl border border-[#E9B949]/45 bg-white p-5 shadow-2xl">
             <div className="flex items-start gap-3">
               <StatusBadge status="Warning" />
               <div>
-                <h3 className="text-base font-semibold text-navy-900">
+                <h3 className="ig-heading text-base font-extrabold text-[#541D27]">
                   Delete Record?
                 </h3>
-                <p className="mt-1 text-xs text-slate-600">
+                <p className="mt-1 text-xs text-[#75645F]">
                   This permanently deletes the selected record from MongoDB and logs
                   the action in the audit history. Dashboard totals and charts will
                   recalculate immediately.
@@ -694,7 +731,7 @@ export default function DepartmentTemplate({ departmentId }) {
               <button
                 type="button"
                 onClick={() => setDeleteTarget(null)}
-                className="min-h-9 rounded-lg border border-slate-300 bg-white px-4 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                className="min-h-9 rounded-xl border border-[#d9c6a5] bg-white px-4 py-1.5 text-xs font-semibold text-[#541D27] hover:bg-[#FFF9ED]"
               >
                 Cancel
               </button>
@@ -702,7 +739,7 @@ export default function DepartmentTemplate({ departmentId }) {
                 type="button"
                 onClick={handleConfirmDelete}
                 disabled={deleting}
-                className="min-h-9 rounded-lg bg-rose-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
+                className="min-h-9 rounded-xl bg-[#8F2635] px-4 py-1.5 text-xs font-bold text-white hover:bg-[#541D27] disabled:opacity-60"
               >
                 {deleting ? 'Deleting...' : 'Delete Record'}
               </button>

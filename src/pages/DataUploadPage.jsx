@@ -237,120 +237,171 @@ export default function DataUploadPage() {
     }
   };
 
+  const activeStep = previewData ? 3 : selectedFile ? 2 : 1;
+
   return (
-    <div className="flex flex-col gap-6">
+    <div className="ig-fade-up flex flex-col gap-6">
       <SectionHeader
+        eyebrow="Spreadsheet Ingestion Pipeline"
         title="Data Upload"
         description="Upload CSV or Excel (.csv, .xlsx, .xls) files directly into MongoDB. Validate headers, configure column mapping, detect duplicates, and preserve original files."
       />
 
+      {/* Visual Step Progress Strip */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        {[
+          { step: 1, title: 'Select Department & File', desc: 'Choose target unit and spreadsheet' },
+          { step: 2, title: 'Map Columns & Rules', desc: 'Align metrics & duplicate keys' },
+          { step: 3, title: 'Preview & Import', desc: 'Verify rows & commit to MongoDB' },
+        ].map((item) => {
+          const completed = activeStep > item.step || Boolean(importResult);
+          const current = activeStep === item.step && !importResult;
+          return (
+            <div
+              key={item.step}
+              className={`flex items-center gap-3 rounded-2xl border px-4 py-3 transition-all ${
+                current
+                  ? 'border-[#E9B949] bg-gradient-to-r from-[#fff9eb] to-white shadow-sm'
+                  : completed
+                    ? 'border-[#E9B949]/45 bg-[#FFF9ED]'
+                    : 'border-[#E9B949]/30 bg-white'
+              }`}
+            >
+              <span
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-xs font-black ${
+                  current
+                    ? 'bg-gradient-to-br from-[#F7D982] to-[#E9B949] text-[#541D27] shadow-xs'
+                    : completed
+                      ? 'bg-[#541D27] text-[#F7D982]'
+                      : 'bg-[#FFF9ED] text-[#75645F]'
+                }`}
+              >
+                {completed ? '✓' : item.step}
+              </span>
+              <div className="min-w-0">
+                <p className="ig-heading truncate text-xs font-extrabold text-[#541D27]">
+                  {item.title}
+                </p>
+                <p className="truncate text-[11px] text-[#75645F]">{item.desc}</p>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
       {/* Step 1: Department & File Selection */}
-      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <section className="ig-card overflow-hidden rounded-3xl">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E9B949]/30 bg-gradient-to-r from-white via-white to-[#FFF9ED] p-5">
           <div>
-            <h2 className="text-sm font-semibold text-navy-900 sm:text-base">
+            <h2 className="ig-heading text-sm font-extrabold text-[#541D27] sm:text-base">
               1. Select Department &amp; Spreadsheet File
             </h2>
-            <p className="mt-0.5 text-xs text-slate-500">
+            <p className="mt-0.5 text-xs text-[#75645F]">
               Supported formats: .csv, .xlsx, and .xls across Sales, Inventory,
               Imports, Logistics, Finance, and HR.
             </p>
           </div>
           {selectedDept && (
-            <span className="rounded-md border border-navy-900/15 bg-navy-50 px-2.5 py-1 text-xs font-semibold text-navy-800">
+            <span className="rounded-full border border-[#E9B949]/60 bg-[#FFF9ED] px-3 py-1 text-xs font-bold text-[#541D27]">
               Expected Format: {selectedDept.csvFormatName}
             </span>
           )}
         </div>
 
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-          <div className="lg:col-span-5">
-            <label className="mb-1.5 block text-xs font-semibold text-navy-900">
-              Target Department *
-            </label>
-            <select
-              value={selectedDeptId}
-              onChange={(e) => handleDepartmentChange(e.target.value)}
-              className="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-navy-900 focus:border-navy-800 focus:outline-none"
-            >
-              {writableDepartments.map((dept) => (
-                <option key={dept.id} value={dept.id}>
-                  {dept.name} ({dept.csvFormatName})
-                </option>
-              ))}
-            </select>
-          </div>
+        <div className="p-5">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+            <div className="lg:col-span-5">
+              <label className="mb-1.5 block text-xs font-bold text-[#541D27]">
+                Target Department *
+              </label>
+              <select
+                value={selectedDeptId}
+                onChange={(e) => handleDepartmentChange(e.target.value)}
+                className="min-h-11 w-full rounded-xl border border-[#E9B949]/45 bg-white px-3 text-sm font-semibold text-[#541D27] focus:border-[#E9B949] focus:outline-none"
+              >
+                {writableDepartments.map((dept) => (
+                  <option key={dept.id} value={dept.id}>
+                    {dept.name} ({dept.csvFormatName})
+                  </option>
+                ))}
+              </select>
+            </div>
 
-          <div className="lg:col-span-5">
-            <label className="mb-1.5 block text-xs font-semibold text-navy-900">
-              Spreadsheet File (.csv, .xlsx, .xls up to 15 MB) *
-            </label>
-            <input
-              type="file"
-              accept=".csv,.xlsx,.xls,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-              onChange={handleFileChange}
-              className="block min-h-10 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-700 file:mr-3 file:rounded-md file:border-0 file:bg-navy-900 file:px-3 file:py-1 file:text-xs file:font-semibold file:text-white hover:file:bg-navy-800"
-            />
-          </div>
-
-          <div className="flex items-end lg:col-span-2">
-            <button
-              type="button"
-              onClick={() => runPreview(null)}
-              disabled={!selectedFile || !selectedDeptId || loadingPreview}
-              className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-navy-900 px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-navy-800 disabled:cursor-not-allowed disabled:opacity-55"
-            >
-              <Upload className="h-4 w-4" />
-              {loadingPreview ? 'Validating...' : 'Validate & Preview'}
-            </button>
-          </div>
-        </div>
-
-        {errorMsg && (
-          <div className="mt-4 flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800">
-            <XCircle className="h-4 w-4 shrink-0" />
-            <span>{errorMsg}</span>
-          </div>
-        )}
-
-        {importResult && (
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-orchard-700/25 bg-orchard-50 px-4 py-3 text-xs text-orchard-700">
-            <div className="flex items-center gap-2">
-              <CheckCircle2 className="h-4.5 w-4.5 shrink-0" />
-              <div>
-                <p className="font-semibold">{importResult.message}</p>
-                <p className="text-[11px] opacity-90">
-                  Original file preserved ({importResult.upload?.originalFilename}).
-                  Inserted: {importResult.upload?.insertedRows}, Skipped
-                  duplicates: {importResult.upload?.skippedDuplicates}.
-                </p>
+            <div className="lg:col-span-5">
+              <label className="mb-1.5 block text-xs font-bold text-[#541D27]">
+                Spreadsheet File (.csv, .xlsx, .xls up to 15 MB) *
+              </label>
+              <div className="rounded-xl border border-dashed border-[#E9B949]/70 bg-[#FFF9ED]/70 p-1 transition-colors hover:border-[#E9B949]">
+                <input
+                  type="file"
+                  accept=".csv,.xlsx,.xls,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                  onChange={handleFileChange}
+                  className="block min-h-9 w-full rounded-lg px-2 py-1 text-xs text-[#541D27] file:mr-3 file:rounded-lg file:border-0 file:bg-[#541D27] file:px-3.5 file:py-1.5 file:text-xs file:font-bold file:text-[#F7D982] hover:file:bg-[#8F2635]"
+                />
               </div>
             </div>
-            {selectedDept?.route && (
-              <Link
-                to={selectedDept.route}
-                className="inline-flex items-center gap-1 rounded-lg border border-orchard-700/30 bg-white px-3 py-1.5 font-semibold text-orchard-700 hover:bg-orchard-100"
+
+            <div className="flex items-end lg:col-span-2">
+              <button
+                type="button"
+                onClick={() => runPreview(null)}
+                disabled={!selectedFile || !selectedDeptId || loadingPreview}
+                className="ig-btn-primary inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-extrabold disabled:cursor-not-allowed disabled:opacity-55"
               >
-                View {selectedDept.shortName} Dashboard
-                <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
-            )}
+                <Upload className="h-4 w-4 text-[#F7D982]" />
+                {loadingPreview ? 'Validating...' : 'Validate & Preview'}
+              </button>
+            </div>
           </div>
-        )}
+
+          {errorMsg && (
+            <div className="mt-4 flex items-center gap-2 rounded-xl border border-[#8F2635]/25 bg-[#fcf4f5] px-3.5 py-2.5 text-xs font-semibold text-[#8F2635]">
+              <XCircle className="h-4 w-4 shrink-0" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
+
+          {importResult && (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#2e6b4e]/25 bg-[#f2f8f4] px-4 py-3.5 text-xs text-[#2e6b4e]">
+              <div className="flex items-center gap-2.5">
+                <CheckCircle2 className="h-5 w-5 shrink-0 text-[#2e6b4e]" />
+                <div>
+                  <p className="font-bold">{importResult.message}</p>
+                  <p className="text-[11px] opacity-90">
+                    Original file preserved ({importResult.upload?.originalFilename}).
+                    Inserted: {importResult.upload?.insertedRows}, Skipped
+                    duplicates: {importResult.upload?.skippedDuplicates}.
+                  </p>
+                </div>
+              </div>
+              {selectedDept?.route && (
+                <Link
+                  to={selectedDept.route}
+                  className="inline-flex items-center gap-1 rounded-xl border border-[#2e6b4e]/30 bg-white px-3.5 py-2 font-bold text-[#2e6b4e] shadow-2xs hover:bg-[#e2f2e9]"
+                >
+                  View {selectedDept.shortName} Dashboard
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              )}
+            </div>
+          )}
+        </div>
       </section>
 
       {/* Step 2 & 3: Column Mapping, Duplicate Detection & Preview */}
       {previewData && mapping && (
         <>
-          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
-              <div className="flex items-center gap-2.5">
-                <SlidersHorizontal className="h-4.5 w-4.5 text-navy-800" />
+          <section className="ig-card overflow-hidden rounded-3xl">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E9B949]/30 bg-gradient-to-r from-white to-[#FFF9ED] p-5">
+              <div className="flex items-center gap-3">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#F7D982] to-[#E9B949] text-[#541D27] shadow-xs">
+                  <SlidersHorizontal className="h-4.5 w-4.5" />
+                </div>
                 <div>
-                  <h2 className="text-sm font-semibold text-navy-900 sm:text-base">
+                  <h2 className="ig-heading text-sm font-extrabold text-[#541D27] sm:text-base">
                     2. Column Mapping & Duplicate Key Rules
                   </h2>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-[#75645F]">
                     Map your uploaded file columns to optional dashboard roles. All
                     original columns are preserved regardless of mapping.
                   </p>
@@ -360,130 +411,132 @@ export default function DataUploadPage() {
                 type="button"
                 onClick={() => runPreview(mapping)}
                 disabled={loadingPreview}
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-navy-900 hover:bg-slate-50"
+                className="inline-flex min-h-9.5 items-center gap-1.5 rounded-xl border border-[#E9B949]/60 bg-white px-3.5 py-1.5 text-xs font-bold text-[#541D27] hover:bg-[#FFF9ED]"
               >
-                <RefreshCw className="h-3.5 w-3.5" />
+                <RefreshCw className="h-3.5 w-3.5 text-[#8F2635]" />
                 Re-check Preview & Duplicates
               </button>
             </div>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              {MAPPING_FIELDS.map((field) => (
-                <div key={field.key}>
-                  <label className="mb-1 block text-xs font-semibold text-navy-900">
-                    {field.label}
+            <div className="p-5">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                {MAPPING_FIELDS.map((field) => (
+                  <div key={field.key}>
+                    <label className="mb-1 block text-xs font-bold text-[#541D27]">
+                      {field.label}
+                    </label>
+                    <select
+                      value={mapping[field.key] || ''}
+                      onChange={(e) =>
+                        setMapping((prev) => ({
+                          ...prev,
+                          [field.key]: e.target.value,
+                        }))
+                      }
+                      className="min-h-9.5 w-full rounded-xl border border-[#E9B949]/45 bg-white px-2.5 text-xs font-medium text-[#541D27] focus:border-[#E9B949] focus:outline-none"
+                    >
+                      <option value="">-- Not Mapped --</option>
+                      {previewData.headers.map((header) => (
+                        <option key={header} value={header}>
+                          {header}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ))}
+              </div>
+
+              {mapping.secondaryMetricColumn && (
+                <div className="mt-4 max-w-xs">
+                  <label className="mb-1 block text-xs font-bold text-[#541D27]">
+                    Secondary Metric Display Label
                   </label>
-                  <select
-                    value={mapping[field.key] || ''}
+                  <input
+                    type="text"
+                    value={mapping.secondaryMetricLabel || ''}
                     onChange={(e) =>
                       setMapping((prev) => ({
                         ...prev,
-                        [field.key]: e.target.value,
+                        secondaryMetricLabel: e.target.value,
                       }))
                     }
-                    className="min-h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-800 focus:border-navy-800 focus:outline-none"
-                  >
-                    <option value="">-- Not Mapped --</option>
-                    {previewData.headers.map((header) => (
-                      <option key={header} value={header}>
-                        {header}
-                      </option>
-                    ))}
-                  </select>
+                    placeholder="e.g., Temperature (°C)"
+                    className="min-h-9.5 w-full rounded-xl border border-[#E9B949]/45 bg-white px-3 text-xs text-[#541D27] focus:border-[#E9B949] focus:outline-none"
+                  />
                 </div>
-              ))}
-            </div>
+              )}
 
-            {mapping.secondaryMetricColumn && (
-              <div className="mt-4 max-w-xs">
-                <label className="mb-1 block text-xs font-semibold text-navy-900">
-                  Secondary Metric Display Label
+              <div className="mt-5 border-t border-[#E9B949]/25 pt-4">
+                <p className="text-xs font-bold text-[#541D27]">
+                  Duplicate Detection Key Columns
+                </p>
+                <p className="mt-0.5 text-[11px] text-[#75645F]">
+                  Select columns that uniquely identify a record (leave all
+                  unchecked to detect duplicates using the entire row).
+                </p>
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  {previewData.headers.map((col) => {
+                    const active = (mapping.duplicateKeyColumns || []).includes(col);
+                    return (
+                      <button
+                        key={col}
+                        type="button"
+                        onClick={() => toggleDuplicateKeyColumn(col)}
+                        className={`rounded-full border px-3 py-1 text-xs font-bold transition-colors ${
+                          active
+                            ? 'border-[#541D27] bg-[#541D27] text-[#F7D982] shadow-xs'
+                            : 'border-[#E9B949]/45 bg-[#FFF9ED] text-[#541D27] hover:bg-[#F7D982]/40'
+                        }`}
+                      >
+                        {col}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="mt-4 flex flex-wrap items-center gap-4 border-t border-[#E9B949]/25 pt-4 text-xs">
+                <label className="inline-flex items-center gap-2 font-semibold text-[#541D27]">
+                  <input
+                    type="checkbox"
+                    checked={saveMapping}
+                    onChange={(e) => setSaveMapping(e.target.checked)}
+                    className="h-4 w-4 rounded border-[#E9B949] text-[#541D27]"
+                  />
+                  Save this column mapping as default for {previewData.department.name}
                 </label>
-                <input
-                  type="text"
-                  value={mapping.secondaryMetricLabel || ''}
-                  onChange={(e) =>
-                    setMapping((prev) => ({
-                      ...prev,
-                      secondaryMetricLabel: e.target.value,
-                    }))
-                  }
-                  placeholder="e.g., Temperature (°C)"
-                  className="min-h-9 w-full rounded-lg border border-slate-300 px-3 text-xs text-slate-900 focus:border-navy-800 focus:outline-none"
-                />
               </div>
-            )}
-
-            <div className="mt-5 border-t border-slate-100 pt-4">
-              <p className="text-xs font-semibold text-navy-900">
-                Duplicate Detection Key Columns
-              </p>
-              <p className="mt-0.5 text-[11px] text-slate-500">
-                Select columns that uniquely identify a record (leave all
-                unchecked to detect duplicates using the entire row).
-              </p>
-              <div className="mt-2.5 flex flex-wrap gap-2">
-                {previewData.headers.map((col) => {
-                  const active = (mapping.duplicateKeyColumns || []).includes(col);
-                  return (
-                    <button
-                      key={col}
-                      type="button"
-                      onClick={() => toggleDuplicateKeyColumn(col)}
-                      className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
-                        active
-                          ? 'border-navy-800 bg-navy-900 text-white'
-                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
-                      }`}
-                    >
-                      {col}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="mt-4 flex flex-wrap items-center gap-4 border-t border-slate-100 pt-4 text-xs">
-              <label className="inline-flex items-center gap-2 font-medium text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={saveMapping}
-                  onChange={(e) => setSaveMapping(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-300 text-navy-900"
-                />
-                Save this column mapping as default for {previewData.department.name}
-              </label>
             </div>
           </section>
 
           {/* Step 3: Validation Summary & Preview Table */}
-          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
+          <section className="ig-card overflow-hidden rounded-3xl p-5">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-sm font-semibold text-navy-900 sm:text-base">
+                <h2 className="ig-heading text-sm font-extrabold text-[#541D27] sm:text-base">
                   3. Data Preview & Import Confirmation
                 </h2>
-                <p className="text-xs text-slate-500">
-                  File: <strong>{previewData.file.originalFilename}</strong> (
+                <p className="text-xs text-[#75645F]">
+                  File: <strong className="text-[#541D27]">{previewData.file.originalFilename}</strong> (
                   {(previewData.file.sizeBytes / 1024).toFixed(1)} KB)
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="rounded-md bg-slate-100 px-2.5 py-1 font-semibold text-slate-700">
+                <span className="rounded-full border border-[#d9c6a5] bg-[#FFF9ED] px-3 py-1 font-bold text-[#541D27]">
                   Total: {previewData.summary.totalRows}
                 </span>
-                <span className="rounded-md bg-orchard-50 px-2.5 py-1 font-semibold text-orchard-700">
+                <span className="rounded-full border border-[#2e6b4e]/25 bg-[#f2f8f4] px-3 py-1 font-bold text-[#2e6b4e]">
                   New: {previewData.summary.newRowsCount}
                 </span>
-                <span className="rounded-md bg-amber-50 px-2.5 py-1 font-semibold text-amber-800">
+                <span className="rounded-full border border-[#E9B949]/65 bg-[#fef3d1] px-3 py-1 font-bold text-[#6d4e0e]">
                   Duplicates in DB: {previewData.summary.inDbDuplicatesCount}
                 </span>
-                <span className="rounded-md bg-amber-50 px-2.5 py-1 font-semibold text-amber-800">
+                <span className="rounded-full border border-[#E9B949]/65 bg-[#fef3d1] px-3 py-1 font-bold text-[#6d4e0e]">
                   Duplicates in File: {previewData.summary.inFileDuplicatesCount}
                 </span>
                 {previewData.summary.warningCount > 0 && (
-                  <span className="rounded-md bg-rose-50 px-2.5 py-1 font-semibold text-rose-700">
+                  <span className="rounded-full border border-[#8F2635]/25 bg-[#fcf4f5] px-3 py-1 font-bold text-[#8F2635]">
                     Warnings: {previewData.summary.warningCount}
                   </span>
                 )}
@@ -491,10 +544,10 @@ export default function DataUploadPage() {
             </div>
 
             {previewData.replaceExistingOnConfirm && (
-              <div className="mb-4 flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <div className="mb-4 flex items-start gap-2 rounded-2xl border border-[#E9B949]/65 bg-[#fef3d1] px-4 py-3 text-xs text-[#541D27]">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#8F2635]" />
                 <div>
-                  <p className="font-semibold">
+                  <p className="font-bold">
                     Full Dataset Replacement ({previewData.department.name})
                   </p>
                   <p className="mt-0.5">
@@ -515,9 +568,9 @@ export default function DataUploadPage() {
             )}
 
             {previewData.summary.totalDuplicatesCount > 0 && (
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E9B949]/65 bg-[#fef3d1] px-4 py-3 text-xs text-[#541D27]">
                 <div className="flex items-center gap-2">
-                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-[#8F2635]" />
                   <span>
                     {previewData.summary.totalDuplicatesCount} duplicate row(s)
                     found
@@ -529,7 +582,7 @@ export default function DataUploadPage() {
                 <select
                   value={duplicateMode}
                   onChange={(e) => setDuplicateMode(e.target.value)}
-                  className="min-h-8 rounded-md border border-amber-400 bg-white px-2.5 text-xs font-semibold text-amber-950"
+                  className="min-h-8.5 rounded-xl border border-[#E9B949] bg-white px-2.5 text-xs font-bold text-[#541D27]"
                 >
                   <option value="skip">
                     Skip duplicates & import only new rows
@@ -539,27 +592,27 @@ export default function DataUploadPage() {
               </div>
             )}
 
-            <div className="w-full overflow-x-auto rounded-lg border border-slate-200">
+            <div className="w-full overflow-x-auto rounded-2xl border border-[#E9B949]/35">
               <table className="w-full min-w-[720px] border-collapse text-left text-xs">
                 <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50">
-                    <th className="px-3 py-2.5 font-semibold text-slate-500 uppercase">
+                  <tr className="border-b border-[#E9B949]/35 bg-[#FFF9ED]">
+                    <th className="px-3 py-2.5 font-extrabold text-[#541D27] uppercase">
                       Row
                     </th>
-                    <th className="px-3 py-2.5 font-semibold text-slate-500 uppercase">
+                    <th className="px-3 py-2.5 font-extrabold text-[#541D27] uppercase">
                       Validation
                     </th>
                     {previewData.headers.map((h) => (
                       <th
                         key={h}
-                        className="px-3 py-2.5 font-semibold text-slate-500 uppercase"
+                        className="px-3 py-2.5 font-extrabold text-[#541D27] uppercase"
                       >
                         {h}
                       </th>
                     ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-[#f2e8d4] bg-white">
                   {previewData.previewRows.map((row) => {
                     const statusLabel = row.isDuplicateInDb
                       ? 'Duplicate in DB'
@@ -574,17 +627,17 @@ export default function DataUploadPage() {
                         key={row.rowNumber}
                         className={
                           row.isDuplicateInDb || row.isDuplicateInFile
-                            ? 'bg-amber-50/40'
-                            : 'hover:bg-slate-50'
+                            ? 'bg-[#fef3d1]/40'
+                            : 'hover:bg-[#FFF9ED]/70'
                         }
                       >
-                        <td className="px-3 py-2 font-semibold text-slate-500">
+                        <td className="px-3 py-2 font-bold text-[#75645F]">
                           {row.rowNumber}
                         </td>
                         <td className="px-3 py-2 whitespace-nowrap">
                           <StatusBadge status={statusLabel} />
                           {row.warnings.length > 0 && (
-                            <p className="mt-1 text-[10px] text-rose-700">
+                            <p className="mt-1 text-[10px] text-[#8F2635]">
                               {row.warnings.join('; ')}
                             </p>
                           )}
@@ -592,7 +645,7 @@ export default function DataUploadPage() {
                         {previewData.headers.map((h) => (
                           <td
                             key={h}
-                            className="max-w-[200px] truncate px-3 py-2 text-slate-700"
+                            className="max-w-[200px] truncate px-3 py-2 text-[#541D27]/90"
                           >
                             {row.raw[h] || '—'}
                           </td>
@@ -605,20 +658,20 @@ export default function DataUploadPage() {
             </div>
 
             {previewData.summary.totalRows > 100 && (
-              <p className="mt-2 text-[11px] text-slate-500">
+              <p className="mt-2 text-[11px] text-[#75645F]">
                 Showing first 100 of {previewData.summary.totalRows} rows in
                 preview. All rows will be processed on confirmation.
               </p>
             )}
 
-            <div className="mt-5 flex flex-wrap items-center justify-end gap-3 border-t border-slate-100 pt-4">
+            <div className="mt-5 flex flex-wrap items-center justify-end gap-3 border-t border-[#E9B949]/25 pt-4">
               <button
                 type="button"
                 onClick={() => {
                   setPreviewData(null);
                   setMapping(null);
                 }}
-                className="min-h-10 rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                className="min-h-10 rounded-xl border border-[#d9c6a5] bg-white px-4 py-2 text-xs font-semibold text-[#541D27] hover:bg-[#FFF9ED]"
               >
                 Cancel Preview
               </button>
@@ -632,9 +685,9 @@ export default function DataUploadPage() {
                   }
                 }}
                 disabled={importing}
-                className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-orchard-700 px-5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-orchard-600 disabled:opacity-60"
+                className="ig-btn-primary inline-flex min-h-10 items-center gap-2 rounded-xl px-5 py-2 text-xs font-bold disabled:opacity-60"
               >
-                <CheckCircle2 className="h-4 w-4" />
+                <CheckCircle2 className="h-4 w-4 text-[#F7D982]" />
                 {importing
                   ? 'Importing to MongoDB...'
                   : previewData.replaceExistingOnConfirm
@@ -647,15 +700,17 @@ export default function DataUploadPage() {
       )}
 
       {/* Upload History & Original File Preservation */}
-      <section className="rounded-xl border border-slate-200 bg-white shadow-xs">
-        <div className="flex items-center justify-between border-b border-slate-200 p-4 sm:p-5">
-          <div className="flex items-center gap-2.5">
-            <FileSpreadsheet className="h-4.5 w-4.5 text-navy-800" />
+      <section className="ig-card overflow-hidden rounded-3xl">
+        <div className="flex items-center justify-between border-b border-[#E9B949]/30 bg-gradient-to-r from-white via-white to-[#FFF9ED] p-4 sm:p-5">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#F7D982] to-[#E9B949] text-[#541D27] shadow-xs">
+              <FileSpreadsheet className="h-4.5 w-4.5" />
+            </div>
             <div>
-              <h2 className="text-sm font-semibold text-navy-900 sm:text-base">
+              <h2 className="ig-heading text-sm font-extrabold text-[#541D27] sm:text-base">
                 File Upload History
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-[#75645F]">
                 Original uploaded CSV and Excel files are preserved and downloadable.
               </p>
             </div>
@@ -664,15 +719,15 @@ export default function DataUploadPage() {
             type="button"
             onClick={fetchHistory}
             disabled={loadingHistory}
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-navy-900 hover:bg-slate-50"
+            className="inline-flex min-h-9.5 items-center gap-1.5 rounded-xl border border-[#E9B949]/45 bg-white px-3.5 py-1.5 text-xs font-bold text-[#541D27] hover:bg-[#FFF9ED]"
           >
-            <RefreshCw className="h-3.5 w-3.5" />
+            <RefreshCw className={`h-3.5 w-3.5 text-[#8F2635] ${loadingHistory ? 'animate-spin' : ''}`} />
             Refresh
           </button>
         </div>
 
         {deleteSuccessMsg && (
-          <div className="mx-4 mt-4 flex items-center justify-between gap-2 rounded-lg border border-orchard-700/25 bg-orchard-50 px-3.5 py-2.5 text-xs font-medium text-orchard-700 sm:mx-5">
+          <div className="mx-4 mt-4 flex items-center justify-between gap-2 rounded-xl border border-[#2e6b4e]/25 bg-[#f2f8f4] px-3.5 py-2.5 text-xs font-semibold text-[#2e6b4e] sm:mx-5">
             <div className="flex items-center gap-2">
               <CheckCircle2 className="h-4 w-4 shrink-0" />
               <span>{deleteSuccessMsg}</span>
@@ -680,7 +735,7 @@ export default function DataUploadPage() {
             <button
               type="button"
               onClick={() => setDeleteSuccessMsg('')}
-              className="text-[11px] font-semibold underline"
+              className="text-[11px] font-bold underline"
             >
               Dismiss
             </button>
@@ -698,47 +753,47 @@ export default function DataUploadPage() {
           <div className="w-full overflow-x-auto">
             <table className="w-full min-w-[700px] border-collapse text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50">
-                  <th className="px-4 py-3 font-semibold text-slate-500 uppercase">
+                <tr className="border-b border-[#E9B949]/35 bg-[#FFF9ED]">
+                  <th className="px-4 py-3 font-extrabold text-[#541D27] uppercase">
                     File
                   </th>
-                  <th className="px-4 py-3 font-semibold text-slate-500 uppercase">
+                  <th className="px-4 py-3 font-extrabold text-[#541D27] uppercase">
                     Department
                   </th>
-                  <th className="px-4 py-3 font-semibold text-slate-500 uppercase">
+                  <th className="px-4 py-3 font-extrabold text-[#541D27] uppercase">
                     Inserted / Skipped
                   </th>
-                  <th className="px-4 py-3 font-semibold text-slate-500 uppercase">
+                  <th className="px-4 py-3 font-extrabold text-[#541D27] uppercase">
                     Uploaded By
                   </th>
-                  <th className="px-4 py-3 font-semibold text-slate-500 uppercase">
+                  <th className="px-4 py-3 font-extrabold text-[#541D27] uppercase">
                     Uploaded At
                   </th>
-                  <th className="px-4 py-3 text-right font-semibold text-slate-500 uppercase">
+                  <th className="px-4 py-3 text-right font-extrabold text-[#541D27] uppercase">
                     Actions
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-[#f2e8d4] bg-white">
                 {uploadHistory.map((item) => (
-                  <tr key={item._id} className="hover:bg-slate-50">
-                    <td className="px-4 py-3 font-semibold text-navy-900">
+                  <tr key={item._id} className="transition-colors hover:bg-[#FFF9ED]/75">
+                    <td className="px-4 py-3 font-bold text-[#541D27]">
                       {item.originalFilename}
                     </td>
-                    <td className="px-4 py-3 text-slate-700">
+                    <td className="px-4 py-3 text-[#75645F]">
                       {departments.find((d) => d.id === item.departmentId)?.name ||
                         item.departmentId}
                     </td>
-                    <td className="px-4 py-3 text-slate-700">
-                      <span className="font-semibold text-orchard-700">
+                    <td className="px-4 py-3 text-[#75645F]">
+                      <span className="font-bold text-[#2e6b4e]">
                         {item.insertedRows} inserted
                       </span>{' '}
                       / {item.skippedDuplicates} skipped
                     </td>
-                    <td className="px-4 py-3 text-slate-600">
+                    <td className="px-4 py-3 text-[#75645F]">
                       {item.uploadedByName}
                     </td>
-                    <td className="px-4 py-3 text-slate-500">
+                    <td className="px-4 py-3 text-[#75645F]">
                       {new Date(item.createdAt).toLocaleString()}
                     </td>
                     <td className="px-4 py-3 text-right">
@@ -746,9 +801,9 @@ export default function DataUploadPage() {
                         <button
                           type="button"
                           onClick={() => handleDownloadOriginal(item)}
-                          className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-navy-900 hover:bg-slate-50"
+                          className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[#E9B949]/45 bg-white px-2.5 py-1 text-xs font-bold text-[#541D27] hover:bg-[#FFF9ED]"
                         >
-                          <Download className="h-3.5 w-3.5" />
+                          <Download className="h-3.5 w-3.5 text-[#8F2635]" />
                           Download
                         </button>
                         {isSuperAdmin && (
@@ -759,7 +814,7 @@ export default function DataUploadPage() {
                               setDeleteTarget(item);
                             }}
                             aria-label={`Delete upload ${item.originalFilename}`}
-                            className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                            className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[#8F2635]/25 bg-[#fcf4f5] px-2.5 py-1 text-xs font-bold text-[#8F2635] hover:bg-[#f4e2e5]"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                             Delete
@@ -795,22 +850,22 @@ export default function DataUploadPage() {
 
       {showReplaceConfirm && previewData && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-navy-950/50 p-4 backdrop-blur-[1px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#3a1119]/55 p-4 backdrop-blur-[2px]"
           role="dialog"
           aria-modal="true"
           aria-labelledby="replace-upload-modal-title"
         >
-          <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white shadow-xl">
-            <div className="flex items-center gap-2 border-b border-slate-200 px-5 py-4 text-amber-800">
-              <AlertTriangle className="h-5 w-5 shrink-0" />
+          <div className="w-full max-w-md overflow-hidden rounded-2xl border border-[#E9B949]/45 bg-white shadow-2xl">
+            <div className="flex items-center gap-2 border-b border-[#E9B949]/35 bg-[#fef3d1] px-5 py-4 text-[#541D27]">
+              <AlertTriangle className="h-5 w-5 shrink-0 text-[#8F2635]" />
               <h3
                 id="replace-upload-modal-title"
-                className="text-sm font-bold text-navy-900 sm:text-base"
+                className="ig-heading text-sm font-extrabold text-[#541D27] sm:text-base"
               >
                 Confirm {previewData.department.name} Dataset Replacement
               </h3>
             </div>
-            <div className="space-y-3 p-5 text-xs text-slate-700">
+            <div className="space-y-3 p-5 text-xs text-[#541D27]">
               <p className="leading-relaxed">
                 This will completely replace{' '}
                 <strong>
@@ -822,17 +877,17 @@ export default function DataUploadPage() {
                 </strong>{' '}
                 record(s) from <strong>{previewData.file.originalFilename}</strong>.
               </p>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[11px] text-[#75645F]">
                 Upload history and audit logs will remain preserved. If the upload
                 fails, existing records will be retained unchanged.
               </p>
             </div>
-            <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 px-5 py-3.5">
+            <div className="flex items-center justify-end gap-2.5 border-t border-[#E9B949]/25 bg-[#FFF9ED]/60 px-5 py-3.5">
               <button
                 type="button"
                 onClick={() => setShowReplaceConfirm(false)}
                 disabled={importing}
-                className="min-h-9 rounded-lg border border-slate-300 bg-white px-4 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                className="min-h-9 rounded-xl border border-[#d9c6a5] bg-white px-4 py-1.5 text-xs font-semibold text-[#541D27] hover:bg-[#FFF9ED] disabled:opacity-50"
               >
                 Cancel
               </button>
@@ -840,7 +895,7 @@ export default function DataUploadPage() {
                 type="button"
                 onClick={handleConfirmImport}
                 disabled={importing}
-                className="min-h-9 rounded-lg bg-orchard-700 px-4 py-1.5 text-xs font-semibold text-white hover:bg-orchard-600 disabled:opacity-60"
+                className="ig-btn-primary min-h-9 rounded-xl px-4 py-1.5 text-xs font-bold disabled:opacity-60"
               >
                 {importing ? 'Replacing Data...' : 'Yes, Replace Existing Data'}
               </button>

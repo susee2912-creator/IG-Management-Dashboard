@@ -19,10 +19,10 @@ import { apiRequest, downloadAuthorizedFile } from '../../api/client';
 import { useDashboard } from '../../context/useDashboard';
 
 const FILE_TYPE_BADGES = {
-  pdf: 'border-rose-200 bg-rose-50 text-rose-700',
-  docx: 'border-blue-200 bg-blue-50 text-blue-700',
-  txt: 'border-slate-200 bg-slate-100 text-slate-700',
-  csv: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+  pdf: 'border-[#8F2635]/25 bg-[#fcf4f5] text-[#8F2635]',
+  docx: 'border-[#E9B949]/55 bg-[#FFF9ED] text-[#541D27]',
+  txt: 'border-[#d9c6a5] bg-[#f8f3ea] text-[#75645F]',
+  csv: 'border-[#2e6b4e]/25 bg-[#f2f8f4] text-[#2e6b4e]',
 };
 
 function formatFileSize(bytes) {
@@ -35,7 +35,7 @@ function formatFileSize(bytes) {
 function StatusPill({ status, errorMessage }) {
   if (status === 'ready') {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+      <span className="inline-flex items-center gap-1 rounded-full border border-[#2e6b4e]/25 bg-[#f2f8f4] px-2.5 py-0.5 text-[11px] font-bold text-[#2e6b4e]">
         <CheckCircle2 className="h-3 w-3" />
         Ready
       </span>
@@ -43,7 +43,7 @@ function StatusPill({ status, errorMessage }) {
   }
   if (status === 'processing') {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+      <span className="inline-flex items-center gap-1 rounded-full border border-[#E9B949]/65 bg-[#fef3d1] px-2.5 py-0.5 text-[11px] font-bold text-[#6d4e0e]">
         <Clock className="h-3 w-3" />
         Processing
       </span>
@@ -52,7 +52,7 @@ function StatusPill({ status, errorMessage }) {
   return (
     <span
       title={errorMessage || 'Processing failed'}
-      className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700"
+      className="inline-flex items-center gap-1 rounded-full border border-[#8F2635]/25 bg-[#fcf4f5] px-2.5 py-0.5 text-[11px] font-bold text-[#8F2635]"
     >
       <XCircle className="h-3 w-3" />
       Failed
@@ -250,17 +250,17 @@ export default function DocumentKnowledgePanel() {
   };
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
-        <div className="flex items-start gap-2.5">
-          <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-navy-800/15 bg-navy-50 text-navy-900">
-            <BookOpen className="h-4 w-4" />
+    <section className="ig-card overflow-hidden rounded-3xl p-4 sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E9B949]/30 pb-4">
+        <div className="flex items-start gap-3">
+          <div className="mt-0.5 flex h-9.5 w-9.5 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#8F2635] to-[#541D27] text-[#F7D982] shadow-xs">
+            <BookOpen className="h-4.5 w-4.5" />
           </div>
           <div>
-            <h2 className="text-sm font-bold text-navy-900 sm:text-base">
+            <h2 className="ig-heading text-sm font-extrabold text-[#541D27] sm:text-base">
               Document Knowledge Base (RAG)
             </h2>
-            <p className="text-xs text-slate-600">
+            <p className="text-xs text-[#75645F]">
               Upload PDF, DOCX, TXT, or CSV documents. Indexed content persists across conversations and server restarts.
             </p>
           </div>
@@ -270,9 +270,9 @@ export default function DocumentKnowledgePanel() {
           type="button"
           onClick={fetchDocuments}
           disabled={loading}
-          className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-navy-900 hover:bg-slate-50 disabled:opacity-50"
+          className="inline-flex min-h-9.5 items-center gap-1.5 rounded-xl border border-[#E9B949]/45 bg-white px-3.5 py-1.5 text-xs font-bold text-[#541D27] hover:bg-[#FFF9ED] disabled:opacity-50"
         >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+          <RefreshCw className={`h-3.5 w-3.5 text-[#8F2635] ${loading ? 'animate-spin' : ''}`} />
           Refresh
         </button>
       </div>
@@ -281,7 +281,7 @@ export default function DocumentKnowledgePanel() {
       {canUpload ? (
         <form
           onSubmit={handleUpload}
-          className="mt-4 flex flex-col gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:flex-row sm:items-center"
+          className="mt-4 flex flex-col gap-2.5 rounded-2xl border border-dashed border-[#E9B949]/65 bg-[#FFF9ED]/80 p-3.5 sm:flex-row sm:items-center"
         >
           <div className="flex-1">
             <input
@@ -290,7 +290,7 @@ export default function DocumentKnowledgePanel() {
               accept=".pdf,.docx,.txt,.csv"
               onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
               disabled={uploading}
-              className="block w-full text-xs text-slate-700 file:mr-3 file:rounded-lg file:border file:border-slate-300 file:bg-white file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-navy-900 hover:file:bg-slate-50"
+              className="block w-full text-xs text-[#541D27] file:mr-3 file:rounded-lg file:border file:border-[#E9B949]/55 file:bg-white file:px-3 file:py-1.5 file:text-xs file:font-bold file:text-[#541D27] hover:file:bg-[#fff4d4]"
             />
           </div>
 
@@ -299,7 +299,7 @@ export default function DocumentKnowledgePanel() {
             onChange={(e) => setUploadScope(e.target.value)}
             disabled={uploading}
             aria-label="Document Access Scope"
-            className="min-h-9 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 focus:border-navy-800 focus:outline-none"
+            className="min-h-9.5 rounded-xl border border-[#E9B949]/45 bg-white px-3 py-1.5 text-xs font-semibold text-[#541D27] focus:border-[#E9B949] focus:outline-none"
           >
             {scopeOptions.map((opt) => (
               <option key={opt.id} value={opt.id}>
@@ -311,7 +311,7 @@ export default function DocumentKnowledgePanel() {
           <button
             type="submit"
             disabled={!selectedFile || uploading}
-            className="inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-navy-900 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-navy-800 disabled:cursor-not-allowed disabled:opacity-50"
+            className="ig-btn-primary inline-flex min-h-9.5 shrink-0 items-center justify-center gap-1.5 rounded-xl px-4 py-1.5 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50"
           >
             {uploading ? (
               <>
@@ -320,24 +320,24 @@ export default function DocumentKnowledgePanel() {
               </>
             ) : (
               <>
-                <Upload className="h-3.5 w-3.5" />
+                <Upload className="h-3.5 w-3.5 text-[#F7D982]" />
                 Upload Document
               </>
             )}
           </button>
         </form>
       ) : (
-        <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+        <div className="mt-4 rounded-xl border border-[#E9B949]/40 bg-[#FFF9ED] px-3.5 py-2.5 text-xs font-medium text-[#75645F]">
           Read-only access: you can search, view, download, and query permitted documents.
         </div>
       )}
 
       {feedback.message && (
         <div
-          className={`mt-3 flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs font-medium ${
+          className={`mt-3 flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-semibold ${
             feedback.type === 'error'
-              ? 'border-rose-200 bg-rose-50 text-rose-800'
-              : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+              ? 'border-[#8F2635]/25 bg-[#fcf4f5] text-[#8F2635]'
+              : 'border-[#2e6b4e]/25 bg-[#f2f8f4] text-[#2e6b4e]'
           }`}
         >
           <div className="flex items-center gap-2">
@@ -361,20 +361,20 @@ export default function DocumentKnowledgePanel() {
       {/* Search & Filters */}
       <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
         <div className="relative flex-1">
-          <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+          <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[#8F2635]" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search documents by name, uploader, or content..."
-            className="min-h-9 w-full rounded-lg border border-slate-300 bg-white pr-3 pl-8 text-xs text-slate-900 placeholder:text-slate-400 focus:border-navy-800 focus:outline-none"
+            className="min-h-9.5 w-full rounded-xl border border-[#E9B949]/45 bg-white pr-3 pl-8 text-xs text-[#541D27] placeholder:text-[#75645F]/75 focus:border-[#E9B949] focus:outline-none"
           />
         </div>
         <select
           value={fileTypeFilter}
           onChange={(e) => setFileTypeFilter(e.target.value)}
           aria-label="Filter by file type"
-          className="min-h-9 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-navy-800 focus:outline-none"
+          className="min-h-9.5 rounded-xl border border-[#E9B949]/45 bg-white px-3 py-1.5 text-xs font-semibold text-[#541D27] focus:border-[#E9B949] focus:outline-none"
         >
           <option value="all">All Types</option>
           <option value="pdf">PDF</option>
@@ -386,7 +386,7 @@ export default function DocumentKnowledgePanel() {
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
           aria-label="Filter by status"
-          className="min-h-9 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-navy-800 focus:outline-none"
+          className="min-h-9.5 rounded-xl border border-[#E9B949]/45 bg-white px-3 py-1.5 text-xs font-semibold text-[#541D27] focus:border-[#E9B949] focus:outline-none"
         >
           <option value="all">All Statuses</option>
           <option value="ready">Ready</option>
@@ -396,89 +396,89 @@ export default function DocumentKnowledgePanel() {
       </div>
 
       {/* Document Library List */}
-      <div className="mt-3 overflow-x-auto rounded-lg border border-slate-200">
+      <div className="mt-3 overflow-x-auto rounded-2xl border border-[#E9B949]/35">
         {loading ? (
-          <div className="flex items-center justify-center gap-2 py-8 text-xs text-slate-500">
-            <Loader2 className="h-4 w-4 animate-spin" />
+          <div className="flex items-center justify-center gap-2 py-8 text-xs text-[#75645F]">
+            <Loader2 className="h-4 w-4 animate-spin text-[#E9B949]" />
             Loading Document Library...
           </div>
         ) : documents.length === 0 ? (
-          <div className="px-4 py-7 text-center text-xs text-slate-500">
+          <div className="px-4 py-7 text-center text-xs text-[#75645F]">
             No knowledge documents found. Upload a PDF, DOCX, TXT, or CSV file above to make it permanently searchable by the AI Assistant.
           </div>
         ) : (
           <table className="w-full border-collapse text-left text-xs">
             <thead>
-              <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-600">
-                <th className="px-3 py-2.5">Document</th>
-                <th className="px-3 py-2.5">Type</th>
-                <th className="px-3 py-2.5">Scope</th>
-                <th className="px-3 py-2.5">Uploaded</th>
-                <th className="px-3 py-2.5">Uploader</th>
-                <th className="px-3 py-2.5">Status</th>
-                <th className="px-3 py-2.5 text-right">Actions</th>
+              <tr className="border-b border-[#E9B949]/35 bg-[#FFF9ED] text-[11px] font-extrabold uppercase tracking-wide text-[#541D27]">
+                <th className="px-3.5 py-2.5">Document</th>
+                <th className="px-3.5 py-2.5">Type</th>
+                <th className="px-3.5 py-2.5">Scope</th>
+                <th className="px-3.5 py-2.5">Uploaded</th>
+                <th className="px-3.5 py-2.5">Uploader</th>
+                <th className="px-3.5 py-2.5">Status</th>
+                <th className="px-3.5 py-2.5 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 bg-white">
+            <tbody className="divide-y divide-[#f2e8d4] bg-white">
               {documents.map((doc) => {
                 const isBusy = busyDocId === doc._id;
                 const badgeStyle =
                   FILE_TYPE_BADGES[doc.fileType] ||
-                  'border-slate-200 bg-slate-50 text-slate-700';
+                  'border-[#d9c6a5] bg-[#FFF9ED] text-[#541D27]';
                 return (
-                  <tr key={doc._id} className="hover:bg-slate-50/60">
-                    <td className="px-3 py-2.5">
+                  <tr key={doc._id} className="transition-colors hover:bg-[#FFF9ED]/75">
+                    <td className="px-3.5 py-2.5">
                       <div className="flex items-center gap-2">
-                        <FileText className="h-4 w-4 shrink-0 text-slate-400" />
+                        <FileText className="h-4 w-4 shrink-0 text-[#8F2635]" />
                         <div>
-                          <p className="font-semibold text-navy-900">
+                          <p className="font-bold text-[#541D27]">
                             {doc.originalFilename}
                           </p>
-                          <p className="text-[11px] text-slate-500">
+                          <p className="text-[11px] text-[#75645F]">
                             {formatFileSize(doc.sizeBytes)}
                             {doc.status === 'ready'
                               ? ` · ${doc.chunkCount || 0} chunk(s)${doc.pageCount ? ` · ${doc.pageCount} page(s)` : ''}`
                               : ''}
                           </p>
                           {doc.status === 'failed' && doc.errorMessage && (
-                            <p className="mt-0.5 text-[11px] text-rose-600">
+                            <p className="mt-0.5 text-[11px] text-[#8F2635]">
                               {doc.errorMessage}
                             </p>
                           )}
                         </div>
                       </div>
                     </td>
-                    <td className="px-3 py-2.5">
+                    <td className="px-3.5 py-2.5">
                       <span
-                        className={`inline-flex rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase ${badgeStyle}`}
+                        className={`inline-flex rounded-md border px-1.5 py-0.5 text-[10px] font-bold uppercase ${badgeStyle}`}
                       >
                         {doc.fileType}
                       </span>
                     </td>
-                    <td className="px-3 py-2.5 text-slate-700">
+                    <td className="px-3.5 py-2.5 text-[#75645F]">
                       {scopeLabelMap.get(doc.departmentId) || doc.departmentId}
                     </td>
-                    <td className="px-3 py-2.5 whitespace-nowrap text-slate-600">
+                    <td className="px-3.5 py-2.5 whitespace-nowrap text-[#75645F]">
                       {doc.createdAt
                         ? new Date(doc.createdAt).toLocaleDateString()
                         : '—'}
                     </td>
-                    <td className="px-3 py-2.5 text-slate-700">
+                    <td className="px-3.5 py-2.5 text-[#75645F]">
                       {doc.uploadedByName || '—'}
                     </td>
-                    <td className="px-3 py-2.5">
+                    <td className="px-3.5 py-2.5">
                       <StatusPill
                         status={doc.status}
                         errorMessage={doc.errorMessage}
                       />
                     </td>
-                    <td className="px-3 py-2.5 text-right">
+                    <td className="px-3.5 py-2.5 text-right">
                       <div className="inline-flex items-center justify-end gap-1.5">
                         <button
                           type="button"
                           onClick={() => handleViewDocument(doc._id)}
                           title="View extracted text & chunks"
-                          className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-navy-900 hover:bg-slate-50"
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#E9B949]/45 bg-white px-2.5 py-1 text-[11px] font-bold text-[#541D27] hover:bg-[#FFF9ED]"
                         >
                           <Eye className="h-3 w-3" />
                           View
@@ -487,7 +487,7 @@ export default function DocumentKnowledgePanel() {
                           type="button"
                           onClick={() => handleDownload(doc)}
                           title="Download original file"
-                          className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-navy-900 hover:bg-slate-50"
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#E9B949]/45 bg-white px-2 py-1 text-[11px] font-bold text-[#541D27] hover:bg-[#FFF9ED]"
                         >
                           <Download className="h-3 w-3" />
                         </button>
@@ -497,7 +497,7 @@ export default function DocumentKnowledgePanel() {
                             disabled={isBusy}
                             onClick={() => handleRetry(doc._id)}
                             title="Retry processing"
-                            className="inline-flex items-center gap-1 rounded border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50"
+                            className="inline-flex items-center gap-1 rounded-lg border border-[#E9B949]/65 bg-[#fef3d1] px-2 py-1 text-[11px] font-bold text-[#541D27] hover:bg-[#F7D982]/50 disabled:opacity-50"
                           >
                             <RefreshCw
                               className={`h-3 w-3 ${isBusy ? 'animate-spin' : ''}`}
@@ -512,14 +512,14 @@ export default function DocumentKnowledgePanel() {
                                 type="button"
                                 disabled={isBusy}
                                 onClick={() => handleDelete(doc._id)}
-                                className="rounded bg-rose-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+                                className="rounded-lg bg-[#8F2635] px-2 py-1 text-[11px] font-bold text-white hover:bg-[#541D27] disabled:opacity-50"
                               >
                                 {isBusy ? 'Deleting...' : 'Confirm'}
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setConfirmDeleteId('')}
-                                className="rounded border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-50"
+                                className="rounded-lg border border-[#d9c6a5] bg-white px-2 py-1 text-[11px] text-[#75645F] hover:bg-[#FFF9ED]"
                               >
                                 Cancel
                               </button>
@@ -529,7 +529,7 @@ export default function DocumentKnowledgePanel() {
                               type="button"
                               onClick={() => setConfirmDeleteId(doc._id)}
                               title="Delete document and indexed chunks"
-                              className="inline-flex items-center gap-1 rounded border border-rose-200 bg-white px-2 py-1 text-[11px] font-medium text-rose-700 hover:bg-rose-50"
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#8F2635]/25 bg-white px-2 py-1 text-[11px] font-bold text-[#8F2635] hover:bg-[#fcf4f5]"
                             >
                               <Trash2 className="h-3 w-3" />
                             </button>
@@ -546,17 +546,17 @@ export default function DocumentKnowledgePanel() {
 
       {/* Document Viewer Modal */}
       {activeDocDetail && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="flex max-h-[85vh] w-full max-w-3xl flex-col rounded-2xl border border-slate-200 bg-white shadow-xl">
-            <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#3a1119]/55 p-4 backdrop-blur-[2px]">
+          <div className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[#E9B949]/45 bg-white shadow-2xl">
+            <div className="flex items-start justify-between gap-3 border-b border-[#E9B949]/30 bg-gradient-to-r from-white to-[#FFF9ED] px-5 py-4">
               <div>
-                <h3 className="text-sm font-bold text-navy-900 sm:text-base">
+                <h3 className="ig-heading text-sm font-extrabold text-[#541D27] sm:text-base">
                   {activeDocDetail.loading
                     ? 'Loading Document...'
                     : activeDocDetail.document?.originalFilename}
                 </h3>
                 {!activeDocDetail.loading && activeDocDetail.document && (
-                  <p className="mt-0.5 text-xs text-slate-500">
+                  <p className="mt-0.5 text-xs text-[#75645F]">
                     {activeDocDetail.document.fileType?.toUpperCase()} ·{' '}
                     {scopeLabelMap.get(activeDocDetail.document.departmentId) ||
                       activeDocDetail.document.departmentId}{' '}
@@ -570,7 +570,7 @@ export default function DocumentKnowledgePanel() {
               <button
                 type="button"
                 onClick={() => setActiveDocDetail(null)}
-                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-700"
+                className="rounded-xl p-1.5 text-[#75645F] hover:bg-white hover:text-[#541D27]"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -578,13 +578,13 @@ export default function DocumentKnowledgePanel() {
 
             <div className="flex-1 overflow-y-auto p-5">
               {loadingDetail || activeDocDetail.loading ? (
-                <div className="flex items-center justify-center gap-2 py-12 text-xs text-slate-500">
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                <div className="flex items-center justify-center gap-2 py-12 text-xs text-[#75645F]">
+                  <Loader2 className="h-4 w-4 animate-spin text-[#E9B949]" />
                   Loading document content...
                 </div>
               ) : activeDocDetail.document?.status === 'failed' ? (
-                <div className="rounded-lg border border-rose-200 bg-rose-50 p-4 text-xs text-rose-800">
-                  <p className="font-semibold">Processing Failed</p>
+                <div className="rounded-xl border border-[#8F2635]/25 bg-[#fcf4f5] p-4 text-xs text-[#8F2635]">
+                  <p className="font-bold">Processing Failed</p>
                   <p className="mt-1">{activeDocDetail.document.errorMessage}</p>
                 </div>
               ) : activeDocDetail.chunks?.length > 0 ? (
@@ -592,24 +592,24 @@ export default function DocumentKnowledgePanel() {
                   {activeDocDetail.chunks.map((ch) => (
                     <div
                       key={ch._id || ch.chunkIndex}
-                      className="rounded-lg border border-slate-200 bg-slate-50/70 p-3"
+                      className="rounded-xl border border-[#E9B949]/35 bg-[#FFF9ED] p-3.5"
                     >
-                      <div className="mb-1.5 flex items-center justify-between text-[11px] font-semibold text-navy-900">
+                      <div className="mb-1.5 flex items-center justify-between text-[11px] font-bold text-[#541D27]">
                         <span>
                           {ch.sectionLabel || `Chunk ${ch.chunkIndex + 1}`}
                         </span>
-                        <span className="text-slate-500">
+                        <span className="text-[#8F2635]">
                           Chunk #{ch.chunkIndex + 1}
                         </span>
                       </div>
-                      <p className="whitespace-pre-wrap text-xs leading-relaxed text-slate-700">
+                      <p className="whitespace-pre-wrap text-xs leading-relaxed text-[#541D27]/90">
                         {ch.text}
                       </p>
                     </div>
                   ))}
                 </div>
               ) : (
-                <pre className="whitespace-pre-wrap text-xs leading-relaxed text-slate-700">
+                <pre className="whitespace-pre-wrap text-xs leading-relaxed text-[#541D27]/90">
                   {activeDocDetail.document?.extractedText || 'No extracted text.'}
                 </pre>
               )}
